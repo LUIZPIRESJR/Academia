@@ -5,6 +5,14 @@ O formato segue, de forma simplificada, o [Versionamento Semântico](https://sem
 > Ao publicar uma nova versão, mantenha o mesmo número em **3 lugares**:
 > `version.json`, `sw.js` (`CACHE_VERSION`) e `js/app.js` (`APP_VERSION`).
 
+## [1.28.0] — 2026-12-08
+
+### Novidade
+- **Alterar a data de um treino finalizado.** Na **Agenda**, toque no dia do treino e use
+  **Alterar data** para movê-lo para o dia em que ele foi realmente feito (ex.: treino de
+  ontem que foi salvo hoje). Não aceita datas no futuro.
+- Ajuda da Agenda e dos Treinos atualizada (dias marcados em **azul**).
+
 ## [1.27.0] — 2026-12-08
 
 ### Novo visual

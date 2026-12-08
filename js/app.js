@@ -5,7 +5,7 @@
   "use strict";
 
   // Versão do app — manter igual em version.json e sw.js (CACHE_VERSION).
-  const APP_VERSION = "1.27.0";
+  const APP_VERSION = "1.28.0";
 
   // ---- Estado ------------------------------------------------------------
   const state = {
@@ -1498,7 +1498,7 @@
     const [yy, mm, dd] = iso.split("-");
     const dateLabel = `${dd}/${mm}/${yy}`;
     const body = (list || [])
-      .map((s) => {
+      .map((s, i) => {
         const exs = (s.exercises || [])
           .map(
             (ex) =>
@@ -1512,6 +1512,7 @@
             <span class="pill primary">⏱ ${fmtDuration(s.durationSec || 0)}</span>
           </div>
           <div style="margin-top:8px">${exs || '<span class="muted small">Sem exercícios.</span>'}</div>
+          <button class="btn outline sm" data-move="${i}" style="margin-top:12px">${CAL_SVG} Alterar data</button>
         </div>`;
       })
       .join("");
@@ -1520,6 +1521,45 @@
       ${body}
       <button class="btn" id="dd-ok">Fechar</button>`);
     qs("#dd-ok").addEventListener("click", closeModal);
+    qsa("[data-move]").forEach((b) =>
+      b.addEventListener("click", () => changeSessionDate((list || [])[+b.dataset.move]))
+    );
+  }
+
+  const CAL_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 3v3M16 3v3"/></svg>`;
+
+  // Corrige a data de um treino já finalizado (ex.: treino de ontem salvo hoje).
+  function changeSessionDate(sess) {
+    if (!sess) return;
+    const today = localDateISO();
+    modal(`
+      <h2>Alterar data do treino</h2>
+      <p class="muted small">${esc(sess.type)} · ⏱ ${fmtDuration(sess.durationSec || 0)}</p>
+      <div class="form-group" style="margin-top:14px"><label for="sd-date">Data em que o treino foi feito</label>
+        <input class="form-input" id="sd-date" type="date" value="${esc(sess.date)}" max="${today}" /></div>
+      <div class="error-text" id="sd-error"></div>
+      <div class="stack" style="margin-top:10px">
+        <button class="btn" id="sd-save">Salvar data</button>
+        <button class="btn secondary" id="sd-cancel">Cancelar</button>
+      </div>`, { persistent: true });
+    qs("#sd-cancel").addEventListener("click", closeModal);
+    qs("#sd-save").addEventListener("click", async () => {
+      const val = qs("#sd-date").value;
+      const err = qs("#sd-error");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) { err.textContent = "Escolha uma data."; return; }
+      if (val > today) { err.textContent = "A data não pode ser no futuro."; return; }
+      if (val === sess.date) { closeModal(); return; }
+      try {
+        await DB.put("history", { ...sess, date: val, dateEditedAt: new Date().toISOString() });
+        closeModal();
+        const [yy, mm, dd] = val.split("-");
+        state.agendaMonth = { y: +yy, m: +mm - 1 }; // mostra o mês da nova data
+        toast(`Treino movido para ${dd}/${mm}/${yy}`, "success");
+        VIEWS.agenda();
+      } catch (e) {
+        err.textContent = "Não foi possível salvar: " + e.message;
+      }
+    });
   }
 
   // ---- Dados do aluno (ficha, só leitura) -------------------------------
@@ -2063,7 +2103,7 @@
     workout: {
       title: "Treino",
       items: [
-        ["⏱️", "Toque em <b>Começar</b> para cronometrar. Ao terminar, toque em <b>Finalizar</b> — o tempo vai para a Agenda e o dia fica verde."],
+        ["⏱️", "Toque em <b>Começar</b> para cronometrar. Ao terminar, toque em <b>Finalizar</b> — o tempo vai para a Agenda e o dia fica azul."],
         ["🏋️", "Cada card é um exercício, com séries, repetições e descanso."],
         ["⚖️", "Digite no campo <b>Peso</b> (ao lado) a carga que você usou."],
         ["▶️", "Se o personal anexou um vídeo, toque em <b>Ver vídeo</b> (precisa de internet)."],
@@ -2077,8 +2117,9 @@
     agenda: {
       title: "Agenda",
       items: [
-        ["📅", "O calendário marca em <b>verde</b> os dias em que você finalizou um treino."],
-        ["👆", "Toque num dia verde para ver o treino, os pesos usados e o tempo total."],
+        ["📅", "O calendário marca em <b>azul</b> os dias em que você finalizou um treino."],
+        ["👆", "Toque num dia azul para ver o treino, os pesos usados e o tempo total."],
+        ["🗓️", "Treino salvo no dia errado? Toque no dia e use <b>Alterar data</b> para movê-lo."],
         ["‹ ›", "Use as setas para navegar entre os meses."]
       ]
     },
