@@ -5,6 +5,18 @@ O formato segue, de forma simplificada, o [Versionamento Semântico](https://sem
 > Ao publicar uma nova versão, mantenha o mesmo número em **3 lugares**:
 > `version.json`, `sw.js` (`CACHE_VERSION`) e `js/app.js` (`APP_VERSION`).
 
+## [1.27.0] — 2026-12-08
+
+### Novo visual
+- **Nova identidade: Série Killer by Luiz Pires.** Nome atualizado no login, na barra
+  superior, no Perfil, nos avisos de atualização/instalação e no app instalado.
+- **Paleta azul "Oceano"** (azul → petróleo) no lugar do verde, nos temas claro e escuro:
+  botões, abas, calendário, painéis, links e ícones ativos.
+- **Tela de login** com a imagem do atleta acima do nome, pintada no degradê da marca.
+- **Novo fundo**: ondas com linha de batimento e halteres nos cantos, bem suaves,
+  acompanhando o tema. Removidos os fundos antigos (`bg-dark.svg` / `bg-light.svg`).
+- **Ícones do app** (SVG e PNG) recoloridos em azul.
+
 ## [1.26.0] — 2026-08-05
 
 ### Novidade

@@ -7,7 +7,7 @@
  * e em js/app.js -> APP_VERSION). Isso troca o cache e dispara o aviso
  * "Nova versão disponível" para quem já está com o app aberto.
  */
-const CACHE_VERSION = "1.26.0";
+const CACHE_VERSION = "1.27.0";
 const CACHE_NAME = `eltech-personality-v${CACHE_VERSION}`;
 
 const APP_SHELL = [
@@ -25,8 +25,7 @@ const APP_SHELL = [
   "./assets/icon-192.png",
   "./assets/icon-512.png",
   "./assets/apple-touch-icon.png",
-  "./assets/bg-dark.svg",
-  "./assets/bg-light.svg"
+  "./assets/atleta.png"
 ];
 
 self.addEventListener("install", (event) => {

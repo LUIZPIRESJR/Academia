@@ -3,23 +3,50 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
-  <meta name="theme-color" content="#0D1117" />
-  <meta name="description" content="ELTECH Personality - App de treino personalizado. Funciona offline." />
-  <title>ELTECH Personality</title>
+  <meta name="theme-color" content="#0B1220" />
+  <meta name="description" content="Série Killer by Luiz Pires - App de treino personalizado. Funciona offline." />
+  <title>Série Killer</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
   <link rel="icon" href="./assets/icon-192.png" type="image/png" sizes="192x192" />
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Personality" />
+  <meta name="apple-mobile-web-app-title" content="Série Killer" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700;800&family=Poppins:wght@600;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./css/style.css" />
 </head>
 <body>
-  <div class="bg-image"></div>
+  <!-- Fundo: ondas + linha de batimento + halteres nos cantos (cor via CSS) -->
+  <div class="bg-image" aria-hidden="true">
+    <div class="bg-art">
+      <svg width="0" height="0" style="position:absolute">
+        <symbol id="bg-halter" viewBox="0 0 640 260">
+          <g fill="currentColor">
+            <rect x="150" y="106" width="340" height="48" rx="10"/>
+            <rect x="90" y="0" width="70" height="260" rx="22"/>
+            <rect x="40" y="40" width="50" height="180" rx="18"/>
+            <rect x="480" y="0" width="70" height="260" rx="22"/>
+            <rect x="550" y="40" width="50" height="180" rx="18"/>
+          </g>
+        </symbol>
+      </svg>
+      <svg class="bg-waves" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+        <g fill="currentColor">
+          <path d="M0 560 C200 480 400 640 600 560 S1000 480 1200 560 V800 H0Z"/>
+          <path d="M0 640 C220 580 420 720 640 650 S1020 590 1200 650 V800 H0Z" opacity=".7"/>
+        </g>
+        <polyline fill="none" stroke="currentColor" stroke-width="18" stroke-linejoin="round" stroke-linecap="round"
+          points="0,300 380,300 440,300 480,180 540,440 600,240 640,300 1200,300"/>
+      </svg>
+      <svg class="bg-h tl"><use href="#bg-halter"/></svg>
+      <svg class="bg-h tr"><use href="#bg-halter"/></svg>
+      <svg class="bg-h bl"><use href="#bg-halter"/></svg>
+      <svg class="bg-h br"><use href="#bg-halter"/></svg>
+    </div>
+  </div>
   <div id="app"><div class="screen center" style="padding-top:80px"><p class="muted">Carregando…</p></div></div>
   <div id="toast"></div>
   <div id="modal-root"></div>

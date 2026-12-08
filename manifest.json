@@ -1,13 +1,13 @@
 {
-  "name": "ELTECH Personality",
-  "short_name": "Personality",
+  "name": "Série Killer by Luiz Pires",
+  "short_name": "Série Killer",
   "description": "App de treino personalizado para personal trainers e alunos. Funciona offline.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0D1117",
-  "theme_color": "#0D1117",
+  "background_color": "#0B1220",
+  "theme_color": "#0B1220",
   "lang": "pt-BR",
   "categories": ["health", "fitness", "sports"],
   "icons": [

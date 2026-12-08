@@ -5,7 +5,7 @@
   "use strict";
 
   // Versão do app — manter igual em version.json e sw.js (CACHE_VERSION).
-  const APP_VERSION = "1.26.0";
+  const APP_VERSION = "1.27.0";
 
   // ---- Estado ------------------------------------------------------------
   const state = {
@@ -68,7 +68,7 @@
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
     const meta = qs('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", theme === "light" ? "#F4F6FB" : "#0D1117");
+    if (meta) meta.setAttribute("content", theme === "light" ? "#E8EEF7" : "#0B1220");
     localStorage.setItem("personality.theme", theme);
   }
   function currentTheme() { return localStorage.getItem("personality.theme") || "light"; }
@@ -134,7 +134,7 @@
   function topBar() {
     return `<header class="top-bar glass">
       <span class="tb-spacer"></span>
-      <div class="tb-brand"><span class="grad-text">ELTECH</span><span class="tb-sub">Personality</span></div>
+      <div class="tb-brand"><span class="grad-text">SÉRIE KILLER</span><span class="tb-sub">by Luiz Pires</span></div>
       <button class="help-btn" id="help-btn" aria-label="Ajuda" title="Ajuda">?</button>
     </header>`;
   }
@@ -206,8 +206,9 @@
     app().innerHTML = `
       <div class="auth-wrap">
         <div class="login-logo">
-          <h1>ELTECH</h1>
-          <p>PERSONALITY</p>
+          <div class="login-atleta" role="img" aria-label="Atleta levantando barra"></div>
+          <h1>SÉRIE KILLER</h1>
+          <p>by Luiz Pires</p>
         </div>
         <div class="login-box glass">
           <div class="login-form ${isReg ? "" : "active"}" id="form-login">
@@ -1683,7 +1684,7 @@
       </div>
 
       <button class="btn danger" id="logout">${DOOR_SVG} Sair da conta</button>
-      <p class="center muted small" style="margin-top:14px">ELTECH Personality · v${APP_VERSION}</p>`,
+      <p class="center muted small" style="margin-top:14px">Série Killer by Luiz Pires · v${APP_VERSION}</p>`,
       { active: "perfil" }
     );
 
@@ -2151,7 +2152,7 @@
     const bar = document.createElement("div");
     bar.id = "update-banner";
     bar.className = "update-banner glass";
-    bar.innerHTML = `<span class="bn-text">Eltech Personality</span>
+    bar.innerHTML = `<span class="bn-text">Série Killer</span>
       <button class="btn xs" id="ub-btn">Atualizar app</button>`;
     document.body.appendChild(bar);
     requestAnimationFrame(() => bar.classList.add("show"));
@@ -2203,7 +2204,7 @@
     const bar = document.createElement("div");
     bar.id = "install-banner";
     bar.className = "install-banner glass";
-    bar.innerHTML = `<span class="bn-text">Eltech Personality</span>
+    bar.innerHTML = `<span class="bn-text">Série Killer</span>
       <button class="btn xs" id="ib-btn">Baixar app</button>
       <button class="ib-close" id="ib-close" aria-label="Fechar">×</button>`;
     document.body.appendChild(bar);
