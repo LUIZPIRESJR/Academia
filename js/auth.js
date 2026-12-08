@@ -1,6 +1,8 @@
-/* ELTECH Personality - Autenticação (100% offline)
- * As senhas NUNCA são salvas em texto puro. Usamos PBKDF2 (SHA-256, 150k
- * iterações) com salt aleatório por usuário via Web Crypto API.
+/* Série Killer - Autenticação
+ * As contas ficam na nuvem (Firebase Authentication, via cloud.js), então a
+ * mesma conta funciona em qualquer aparelho. As senhas nunca são salvas pelo app.
+ * O PBKDF2 abaixo só é usado para reconhecer contas antigas (de antes da nuvem,
+ * que existiam só no aparelho) e migrá-las no primeiro login.
  */
 (function (global) {
   "use strict";
@@ -97,89 +99,127 @@
     return hash === expectedHash;
   }
 
-  // ---- Contas ------------------------------------------------------------
+  // ---- Contas (na nuvem: Firebase Authentication) ------------------------
+  function requireCloud() {
+    if (!global.Cloud || !Cloud.available)
+      throw new Error("Sem conexão com o servidor. Conecte-se à internet e tente de novo.");
+  }
+
   async function register({ name, email, password }) {
     email = (email || "").trim().toLowerCase();
     name = (name || "").trim();
     if (!name) throw new Error("Informe seu nome.");
     if (!isValidEmail(email)) throw new Error("E-mail inválido.");
     if (!checkPassword(password).valid) throw new Error("A senha não atende aos requisitos.");
+    requireCloud();
 
+    await Cloud.setPersistence(true);
+    await Cloud.signUp(email, password); // falha se o e-mail já tiver conta
     const existing = await DB.get("users", email);
-    if (existing) throw new Error("Este e-mail já está cadastrado.");
-
-    const { hash, salt } = await hashPassword(password);
-    const isFirstUser = (await DB.count("users")) === 0;
     const user = {
+      ...(existing || {}),
       email,
       name,
-      passwordHash: hash,
-      salt,
       role: "aluno",
-      isOwner: isFirstUser, // o primeiro cadastro vira "dono" do dispositivo
-      createdAt: new Date().toISOString(),
-      profile: {}
+      createdAt: (existing && existing.createdAt) || new Date().toISOString(),
+      profile: (existing && existing.profile) || {}
     };
-    await DB.put("users", user);
-    return sanitize(user);
+    delete user.passwordHash;
+    delete user.salt;
+    await DB.put("users", user); // também cria o perfil na nuvem
+    await Cloud.syncAfterLogin(email);
+    return sanitize((await DB.get("users", email)) || user);
   }
 
-  // Aceita e-mail OU nome (como no ELTECH).
-  async function findUser(identifier) {
+  // Aceita e-mail OU nome. O nome só funciona se a conta já foi usada neste aparelho.
+  async function resolveEmail(identifier) {
     const id = (identifier || "").trim().toLowerCase();
-    if (!id) return null;
-    if (id.includes("@")) return DB.get("users", id);
+    if (!id) throw new Error("Informe seu e-mail.");
+    if (id.includes("@")) return id;
     const all = await DB.getAll("users");
-    return all.find((u) => (u.name || "").trim().toLowerCase() === id) || null;
+    const u = all.find((x) => (x.name || "").trim().toLowerCase() === id);
+    if (!u) throw new Error("Use o seu e-mail para entrar neste aparelho.");
+    return u.email;
   }
 
-  async function login({ email, password, keep = true, role = "aluno", token = "" }) {
-    const user = await findUser(email);
-    if (!user) throw new Error("Conta não encontrada.");
-    const ok = await verifyPassword(password, user.salt, user.passwordHash);
-    if (!ok) throw new Error("Senha incorreta.");
+  async function login({ email: identifier, password, keep = true, role = "aluno", token = "" }) {
+    const email = await resolveEmail(identifier);
     let sessionRole = "aluno";
     if (role === "professor") {
       if (!isValidToken(token)) throw new Error("Token de professor inválido.");
       sessionRole = "professor";
     }
-    setSession(user.email, keep, sessionRole);
+    requireCloud();
+    await Cloud.setPersistence(keep);
+
+    try {
+      await Cloud.signIn(email, password);
+    } catch (e) {
+      if (!Cloud.BAD_CREDENTIALS.includes(e.code)) throw e;
+      // Conta antiga (criada antes da nuvem, só neste aparelho): se a senha
+      // confere com a do aparelho, cria a conta na nuvem com a mesma senha.
+      const legacy = await DB.get("users", email);
+      const legacyOk = legacy && legacy.passwordHash && legacy.salt &&
+        (await verifyPassword(password, legacy.salt, legacy.passwordHash));
+      if (!legacyOk) throw new Error("E-mail ou senha incorretos.");
+      try {
+        await Cloud.signUp(email, password);
+      } catch (e2) {
+        if (e2.code === "auth/email-already-in-use") throw new Error("E-mail ou senha incorretos.");
+        throw e2;
+      }
+    }
+
+    // Garante o registro do usuário no aparelho (ex.: primeiro acesso neste aparelho).
+    if (!(await DB.get("users", email))) {
+      await DB.putLocal("users", { email, name: email.split("@")[0], role: "aluno", createdAt: new Date().toISOString(), profile: {} });
+    }
+    await Cloud.syncAfterLogin(email);
+
+    const user = await DB.get("users", email);
+    setSession(email, keep, sessionRole);
     const safe = sanitize(user);
     safe.role = sessionRole;
     return safe;
   }
 
-  // keep=true  -> sessão persiste entre aberturas (localStorage)
-  // keep=false -> sessão só até fechar o app (sessionStorage)
-  async function changePassword({ email, currentPassword, newPassword }) {
-    email = (email || "").trim().toLowerCase();
-    const user = await DB.get("users", email);
-    if (!user) throw new Error("Conta não encontrada.");
-    const ok = await verifyPassword(currentPassword, user.salt, user.passwordHash);
-    if (!ok) throw new Error("Senha atual incorreta.");
+  async function changePassword({ currentPassword, newPassword }) {
     if (!checkPassword(newPassword).valid) throw new Error("A nova senha não atende aos requisitos.");
-    const { hash, salt } = await hashPassword(newPassword);
-    user.passwordHash = hash;
-    user.salt = salt;
-    await DB.put("users", user);
+    requireCloud();
+    await Cloud.changePassword(currentPassword, newPassword);
     return true;
   }
 
+  // keep=true  -> sessão persiste entre aberturas (localStorage)
+  // keep=false -> sessão só até fechar o app (sessionStorage)
   function setSession(email, keep = true, role = "aluno") {
-    logout();
+    clearSession();
     const store = keep ? localStorage : sessionStorage;
     store.setItem(SESSION_KEY, email);
     store.setItem(ROLE_KEY, role);
   }
-  function logout() {
+  function clearSession() {
     localStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem(SESSION_KEY);
     localStorage.removeItem(ROLE_KEY);
     sessionStorage.removeItem(ROLE_KEY);
   }
+  function logout() {
+    clearSession();
+    if (global.Cloud) Cloud.signOut();
+  }
   async function currentUser() {
     const email = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY);
     if (!email) return null;
+    // Com a nuvem disponível, a sessão só vale se a conta da nuvem também estiver
+    // logada (sessões antigas, de antes da nuvem, precisam entrar de novo).
+    if (global.Cloud && Cloud.available) {
+      await Cloud.ready();
+      if ((Cloud.currentEmail() || "") !== email.toLowerCase()) {
+        clearSession();
+        return null;
+      }
+    }
     const user = await DB.get("users", email);
     if (!user) return null;
     const role = localStorage.getItem(ROLE_KEY) || sessionStorage.getItem(ROLE_KEY) || "aluno";

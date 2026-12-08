@@ -5,7 +5,7 @@
   "use strict";
 
   // Versão do app — manter igual em version.json e sw.js (CACHE_VERSION).
-  const APP_VERSION = "1.28.0";
+  const APP_VERSION = "1.29.0";
 
   // ---- Estado ------------------------------------------------------------
   const state = {
@@ -180,7 +180,7 @@
   function onlineBadge() {
     const off = !navigator.onLine;
     return `<span class="online-badge"><span class="dot ${off ? "off" : ""}"></span>${
-      off ? "Offline" : "Dados salvos no aparelho"
+      off ? "Offline: salva na conta ao reconectar" : "Dados salvos na sua conta"
     }</span>`;
   }
 
@@ -301,7 +301,10 @@
       const keep = qs("#l-keep").checked;
       const token = qs("#l-token").value;
       const err = qs("#l-error");
+      const btn = qs("#l-submit");
       err.textContent = "";
+      btn.disabled = true;
+      btn.textContent = "Entrando…";
       try {
         state.user = await Auth.login({ email, password, keep, role: loginRole, token });
         toast("Bem-vindo, " + state.user.name.split(" ")[0] + "!", "success");
@@ -309,6 +312,8 @@
         maybeShowInstall();
       } catch (e) {
         err.textContent = e.message;
+      } finally {
+        if (document.body.contains(btn)) { btn.disabled = false; btn.textContent = "Entrar"; }
       }
     }
     qs("#l-submit").addEventListener("click", doLogin);
@@ -350,6 +355,8 @@
     submit.addEventListener("click", async () => {
       const err = qs("#r-error");
       err.textContent = "";
+      submit.disabled = true;
+      submit.textContent = "Criando conta…";
       try {
         const user = await Auth.register({
           name: qs("#r-name").value,
@@ -363,6 +370,7 @@
         maybeShowInstall();
       } catch (e) {
         err.textContent = e.message;
+        if (document.body.contains(submit)) { submit.disabled = false; submit.textContent = "Criar conta"; }
       }
     });
   }
@@ -2304,18 +2312,46 @@
   // ======================================================================
   async function boot() {
     applyTheme(currentTheme()); // mantém o tema salvo (padrão: claro) ao recarregar
+    const hadSession = !!(localStorage.getItem("personality.session") || sessionStorage.getItem("personality.session"));
     try {
       state.user = await Auth.currentUser();
     } catch (e) {
       console.error("Erro ao ler sessão:", e);
     }
     window.addEventListener("hashchange", route);
-    window.addEventListener("online", () => { const b = qs(".online-badge"); if (b) route(); });
+    window.addEventListener("online", () => { syncFromCloud(); const b = qs(".online-badge"); if (b) route(); });
     window.addEventListener("offline", () => { const b = qs(".online-badge"); if (b) route(); });
     document.addEventListener("keydown", handleEnterKey);
     route();
+    if (hadSession && !state.user) {
+      // Sessão de antes da nuvem: precisa entrar de novo uma vez.
+      toast("Entre novamente para salvar seus treinos na sua conta.");
+    }
+    syncFromCloud();
     // Convite para instalar só quando logado (nunca na tela de login).
     setTimeout(() => { if (state.user && !isStandalone()) showInstallBanner(); }, 800);
+  }
+
+  // Baixa as novidades da conta (ex.: treinos feitos em outro aparelho) e
+  // redesenha a tela atual. Não atrapalha se estiver sem internet.
+  let syncing = false;
+  async function syncFromCloud() {
+    if (syncing || !state.user || !window.Cloud) return;
+    syncing = true;
+    try {
+      const changed = await Cloud.refresh(state.user.email);
+      if (changed && state.user) {
+        const fresh = await Auth.currentUser();
+        if (fresh) {
+          state.user = fresh;
+          if (!document.querySelector("#modal-root .modal") && !state.activeWorkout) route();
+        }
+      }
+    } catch (e) {
+      console.warn("Sincronização adiada:", e && e.message);
+    } finally {
+      syncing = false;
+    }
   }
 
   function maybeShowInstall() {

@@ -68,7 +68,15 @@
   }
 
   const DB = {
+    // put/delete gravam no aparelho e espelham na nuvem (cloud.js), quando o
+    // registro é do usuário logado. putLocal/deleteLocal só mexem no aparelho
+    // (usados ao baixar dados da nuvem, para não reenviar o que veio de lá).
     async put(store, value) {
+      const r = await DB.putLocal(store, value);
+      if (global.Cloud) global.Cloud.afterPut(store, value);
+      return r;
+    },
+    async putLocal(store, value) {
       const s = await tx(store, "readwrite");
       return reqToPromise(s.put(value));
     },
@@ -77,6 +85,12 @@
       return reqToPromise(s.get(key));
     },
     async delete(store, key) {
+      const previous = global.Cloud ? await DB.get(store, key) : null;
+      const r = await DB.deleteLocal(store, key);
+      if (global.Cloud) global.Cloud.afterDelete(store, key, previous);
+      return r;
+    },
+    async deleteLocal(store, key) {
       const s = await tx(store, "readwrite");
       return reqToPromise(s.delete(key));
     },

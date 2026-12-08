@@ -5,6 +5,28 @@ O formato segue, de forma simplificada, o [Versionamento Semântico](https://sem
 > Ao publicar uma nova versão, mantenha o mesmo número em **3 lugares**:
 > `version.json`, `sw.js` (`CACHE_VERSION`) e `js/app.js` (`APP_VERSION`).
 
+## [1.29.0] — 2026-12-08
+
+### Novidade
+- **Conta na nuvem (Firebase).** Cadastro, login e todos os dados (plano, pesos,
+  treinos finalizados, alunos, treinos criados, ficha, biblioteca de exercícios, foto)
+  ficam na conta do usuário e aparecem em **qualquer aparelho** ao entrar com o mesmo
+  e-mail e senha.
+- O app continua **funcionando offline**: grava primeiro no aparelho e envia para a
+  conta quando a internet voltar. Ao abrir o app, baixa as novidades de outros aparelhos.
+- **Migração automática:** contas antigas (que existiam só no aparelho) viram conta na
+  nuvem no primeiro login, com a mesma senha, e os dados do aparelho são enviados.
+- Quem já estava logado precisa **entrar de novo uma vez**.
+- Login pelo **nome** só funciona em aparelhos onde a conta já foi usada; nos demais, use o e-mail.
+- Troca de senha passa a valer para a conta (todos os aparelhos).
+
+### Técnico
+- Novo `js/cloud.js` (Firebase Auth + Cloud Firestore, região São Paulo).
+  Dados em `users/{uid}` e `users/{uid}/{coleção}`; regras: cada conta só acessa os próprios dados.
+- `db.js`: `put`/`delete` espelham na nuvem; `putLocal`/`deleteLocal` só no aparelho.
+- `sw.js`: só faz cache de recursos estáticos externos (fontes, SheetJS, SDK do Firebase);
+  chamadas ao Firebase vão sempre à rede.
+
 ## [1.28.0] — 2026-12-08
 
 ### Novidade

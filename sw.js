@@ -7,7 +7,7 @@
  * e em js/app.js -> APP_VERSION). Isso troca o cache e dispara o aviso
  * "Nova versão disponível" para quem já está com o app aberto.
  */
-const CACHE_VERSION = "1.28.0";
+const CACHE_VERSION = "1.29.0";
 const CACHE_NAME = `eltech-personality-v${CACHE_VERSION}`;
 
 const APP_SHELL = [
@@ -15,6 +15,7 @@ const APP_SHELL = [
   "./index.html",
   "./css/style.css",
   "./js/db.js",
+  "./js/cloud.js",
   "./js/auth.js",
   "./js/excel.js",
   "./js/app.js",
@@ -83,7 +84,13 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Recursos externos (SheetJS, Google Fonts): cache-first.
+  // Recursos externos estáticos (SheetJS, Google Fonts, SDK do Firebase): cache-first.
+  // Todo o resto (login e banco de dados do Firebase etc.) vai direto à rede,
+  // sem cache — senão a sincronização da conta receberia respostas antigas.
+  const STATIC_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com", "cdn.jsdelivr.net"];
+  const isFirebaseSdk = url.hostname === "www.gstatic.com" && url.pathname.startsWith("/firebasejs/");
+  if (!STATIC_HOSTS.includes(url.hostname) && !isFirebaseSdk) return;
+
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;
