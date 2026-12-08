@@ -5,7 +5,7 @@
   "use strict";
 
   // Versão do app — manter igual em version.json e sw.js (CACHE_VERSION).
-  const APP_VERSION = "1.30.0";
+  const APP_VERSION = "1.30.1";
 
   // ---- Estado ------------------------------------------------------------
   const state = {
@@ -426,6 +426,7 @@
         state.user = await Auth.login({ email, password, keep, role: loginRole });
         toast("Bem-vindo, " + state.user.name.split(" ")[0] + "!", "success");
         navigate("home");
+        afterLoginSync();
         maybeShowInstall();
       } catch (e) {
         err.textContent = e.message;
@@ -486,6 +487,7 @@
         state.user = user;
         toast("Conta criada com sucesso!", "success");
         navigate("home");
+        afterLoginSync();
         maybeShowInstall();
       } catch (e) {
         err.textContent = e.message;
@@ -2553,10 +2555,12 @@
   // redesenha a tela atual. Não atrapalha se estiver sem internet.
   let syncing = false;
   async function syncFromCloud() {
-    if (syncing || !state.user || !window.Cloud) return;
+    if (syncing || !state.user || !window.Cloud) return false;
     syncing = true;
+    let ok = false;
     try {
       const changed = await Cloud.refresh(state.user.email);
+      ok = !!changed;
       if (changed && state.user) {
         const fresh = await Auth.currentUser();
         if (fresh) {
@@ -2569,6 +2573,19 @@
     } finally {
       syncing = false;
     }
+    return ok;
+  }
+
+  // Se a nuvem demorou no login, entra assim mesmo e continua baixando.
+  function afterLoginSync() {
+    if (!state.user || !state.user.syncPending) return;
+    delete state.user.syncPending;
+    toast("Conexão lenta: seus dados da nuvem continuam sendo baixados…");
+    syncFromCloud().then((ok) => {
+      if (!state.user) return;
+      if (ok) toast("Dados da nuvem atualizados.", "success");
+      else toast("Não deu para baixar os dados agora. O app tenta de novo ao reabrir.");
+    });
   }
 
   function maybeShowInstall() {

@@ -5,6 +5,15 @@ O formato segue, de forma simplificada, o [Versionamento Semântico](https://sem
 > Ao publicar uma nova versão, mantenha o mesmo número em **3 lugares**:
 > `version.json`, `sw.js` (`CACHE_VERSION`) e `js/app.js` (`APP_VERSION`).
 
+## [1.30.1] — 2026-12-08
+
+### Correção
+- **Login no iPhone/iPad:** aparecia "Tempo esgotado ao baixar dados da nuvem" e não entrava.
+  - No iOS, a conexão com a nuvem usa *long polling* (mais confiável no WebKit).
+  - O download dos dados é feito em paralelo (mais rápido) e o limite passou de 30 s para 60 s.
+  - Se a nuvem demorar, o login **entra assim mesmo** e os dados continuam sendo baixados em
+    segundo plano, com aviso na tela.
+
 ## [1.30.0] — 2026-12-08
 
 ### Segurança

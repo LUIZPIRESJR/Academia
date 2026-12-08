@@ -42,6 +42,14 @@
       firebase.initializeApp(firebaseConfig);
       auth = firebase.auth();
       fs = firebase.firestore();
+      // iPhone/iPad (todos os navegadores usam WebKit): a conexão em tempo real
+      // do Firestore pode travar. "Long polling" é mais lento, porém confiável.
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      if (isIOS) {
+        try { fs.settings({ experimentalForceLongPolling: true, experimentalAutoDetectLongPolling: false, merge: true }); }
+        catch (e) { console.warn("Firestore: long polling não aplicado:", e && e.message); }
+      }
       // Cache offline do Firestore: gravações feitas sem internet ficam na fila
       // e são enviadas depois, mesmo que o app seja fechado.
       fs.enablePersistence({ synchronizeTabs: true }).catch((e) =>
@@ -188,7 +196,11 @@
 
   // Deixa o aparelho igual à nuvem (a nuvem é a fonte da verdade).
   async function pullDown(email) {
-    const cloudMe = await userDoc().get({ source: "server" });
+    // Baixa tudo em paralelo (bem mais rápido em rede de celular) e só depois grava no aparelho.
+    const [cloudMe, ...snaps] = await Promise.all([
+      userDoc().get({ source: "server" }),
+      ...SYNC_STORES.map((store) => storeCol(store).get({ source: "server" }))
+    ]);
     if (cloudMe.exists) {
       const u = unpack(cloudMe);
       if (u) {
@@ -196,9 +208,9 @@
         await DB.putLocal("users", { ...local, ...u, email });
       }
     }
-    for (const store of SYNC_STORES) {
-      const snap = await storeCol(store).get({ source: "server" });
-      const cloud = snap.docs.map(unpack).filter(Boolean);
+    for (let s = 0; s < SYNC_STORES.length; s++) {
+      const store = SYNC_STORES[s];
+      const cloud = snaps[s].docs.map(unpack).filter(Boolean);
       const cloudKeys = new Set(cloud.map((r) => String(keyOf(store, r))));
       for (const r of await localOwned(store, email)) {
         const k = keyOf(store, r);
@@ -214,10 +226,10 @@
     email = email.toLowerCase();
     const flag = SYNCED_FLAG + email;
     if (!localStorage.getItem(flag)) {
-      await withTimeout(mergeUp(email), 30000, "Tempo esgotado ao enviar dados para a nuvem.");
+      await withTimeout(mergeUp(email), 60000, "Tempo esgotado ao enviar dados para a nuvem.");
       localStorage.setItem(flag, "1");
     }
-    await withTimeout(pullDown(email), 30000, "Tempo esgotado ao baixar dados da nuvem.");
+    await withTimeout(pullDown(email), 60000, "Tempo esgotado ao baixar dados da nuvem.");
   }
 
   // Na abertura do app: termina de enviar o que ficou pendente e baixa as
@@ -226,11 +238,11 @@
     if (!available || !auth.currentUser || !navigator.onLine) return false;
     email = email.toLowerCase();
     if (!localStorage.getItem(SYNCED_FLAG + email)) {
-      await withTimeout(mergeUp(email), 30000);
+      await withTimeout(mergeUp(email), 60000);
       localStorage.setItem(SYNCED_FLAG + email, "1");
     }
     await withTimeout(fs.waitForPendingWrites(), 15000);
-    await withTimeout(pullDown(email), 30000);
+    await withTimeout(pullDown(email), 60000);
     return true;
   }
 

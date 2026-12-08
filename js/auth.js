@@ -127,8 +127,17 @@
     delete user.passwordHash;
     delete user.salt;
     await DB.put("users", user); // também cria o perfil na nuvem
-    await Cloud.syncAfterLogin(email);
-    return sanitize((await DB.get("users", email)) || user);
+    const synced = await trySync(email);
+    const out = sanitize((await DB.get("users", email)) || user);
+    if (!synced) out.syncPending = true;
+    return out;
+  }
+
+  // Sincroniza depois de entrar. Se a rede estiver lenta (comum no celular),
+  // não impede a entrada: o app termina de baixar em segundo plano.
+  async function trySync(email) {
+    try { await Cloud.syncAfterLogin(email); return true; }
+    catch (e) { console.warn("Sincronização adiada:", e && e.message); return false; }
   }
 
   // Aceita e-mail OU nome. O nome só funciona se a conta já foi usada neste aparelho.
@@ -176,12 +185,13 @@
     if (!(await DB.get("users", email))) {
       await DB.putLocal("users", { email, name: email.split("@")[0], role: "aluno", createdAt: new Date().toISOString(), profile: {} });
     }
-    await Cloud.syncAfterLogin(email);
+    const synced = await trySync(email);
 
     const user = await DB.get("users", email);
     setSession(email, keep, sessionRole);
     const safe = sanitize(user);
     safe.role = sessionRole;
+    if (!synced) safe.syncPending = true; // o app continua baixando em segundo plano
     return safe;
   }
 
