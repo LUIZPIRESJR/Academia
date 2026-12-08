@@ -11,12 +11,9 @@
   const ROLE_KEY = "personality.role";
   const PBKDF2_ITERATIONS = 150000;
 
-  // Tokens de professor ativos (fornecidos pelo dono do software).
-  const PROFESSOR_TOKENS = ["EltechVitor", "EltechBeatriz"];
-  function isValidToken(t) {
-    const v = (t || "").trim().toLowerCase();
-    return PROFESSOR_TOKENS.some((tok) => tok.toLowerCase() === v);
-  }
+  // Versão do aviso de privacidade aceito no cadastro (LGPD). Ao mudar o texto
+  // do aviso de forma relevante, aumente o número para pedir novo aceite.
+  const PRIVACY_VERSION = 1;
 
   // ---- Validação de senha ------------------------------------------------
   const PASSWORD_RULES = [
@@ -105,12 +102,13 @@
       throw new Error("Sem conexão com o servidor. Conecte-se à internet e tente de novo.");
   }
 
-  async function register({ name, email, password }) {
+  async function register({ name, email, password, consent }) {
     email = (email || "").trim().toLowerCase();
     name = (name || "").trim();
     if (!name) throw new Error("Informe seu nome.");
     if (!isValidEmail(email)) throw new Error("E-mail inválido.");
     if (!checkPassword(password).valid) throw new Error("A senha não atende aos requisitos.");
+    if (!consent) throw new Error("É preciso aceitar o Aviso de Privacidade para criar a conta.");
     requireCloud();
 
     await Cloud.setPersistence(true);
@@ -122,7 +120,9 @@
       name,
       role: "aluno",
       createdAt: (existing && existing.createdAt) || new Date().toISOString(),
-      profile: (existing && existing.profile) || {}
+      profile: (existing && existing.profile) || {},
+      consentAt: new Date().toISOString(),
+      consentVersion: PRIVACY_VERSION
     };
     delete user.passwordHash;
     delete user.salt;
@@ -142,13 +142,9 @@
     return u.email;
   }
 
-  async function login({ email: identifier, password, keep = true, role = "aluno", token = "" }) {
+  async function login({ email: identifier, password, keep = true, role = "aluno" }) {
     const email = await resolveEmail(identifier);
-    let sessionRole = "aluno";
-    if (role === "professor") {
-      if (!isValidToken(token)) throw new Error("Token de professor inválido.");
-      sessionRole = "professor";
-    }
+    const sessionRole = role === "professor" ? "professor" : "aluno";
     requireCloud();
     await Cloud.setPersistence(keep);
 
@@ -170,6 +166,12 @@
       }
     }
 
+    // Acesso de professor: liberado pelo administrador na nuvem (sem token no app).
+    if (sessionRole === "professor" && !(await Cloud.hasProfessorAccess())) {
+      await Cloud.signOut();
+      throw new Error("Esta conta ainda não tem acesso de professor. Peça ao administrador do app para liberar o seu e-mail.");
+    }
+
     // Garante o registro do usuário no aparelho (ex.: primeiro acesso neste aparelho).
     if (!(await DB.get("users", email))) {
       await DB.putLocal("users", { email, name: email.split("@")[0], role: "aluno", createdAt: new Date().toISOString(), profile: {} });
@@ -188,6 +190,37 @@
     requireCloud();
     await Cloud.changePassword(currentPassword, newPassword);
     return true;
+  }
+
+  // Registra o aceite do Aviso de Privacidade (contas criadas antes do aviso).
+  async function acceptPrivacy(email) {
+    const user = await DB.get("users", email);
+    if (!user) return;
+    user.consentAt = new Date().toISOString();
+    user.consentVersion = PRIVACY_VERSION;
+    await DB.put("users", user);
+  }
+  function needsConsent(user) {
+    return !user || !user.consentAt || (user.consentVersion || 0) < PRIVACY_VERSION;
+  }
+
+  // Exclui a conta e TODOS os dados dela (nuvem e este aparelho). LGPD.
+  async function deleteAccount({ email, password }) {
+    requireCloud();
+    email = (email || "").trim().toLowerCase();
+    await Cloud.deleteAccount(password);
+    for (const store of DB.stores) {
+      if (store === "users") continue;
+      const all = await DB.getAll(store);
+      for (const r of all) {
+        if ((r.owner || "").toLowerCase() === email) {
+          await DB.deleteLocal(store, r.id != null ? r.id : r.key);
+        }
+      }
+    }
+    await DB.deleteLocal("users", email);
+    localStorage.removeItem("sk.cloudMerged:" + email);
+    clearSession();
   }
 
   // keep=true  -> sessão persiste entre aberturas (localStorage)
@@ -243,6 +276,10 @@
     currentUser,
     setSession,
     changePassword,
+    acceptPrivacy,
+    needsConsent,
+    deleteAccount,
+    PRIVACY_VERSION,
     PASSWORD_RULES
   };
 })(window);

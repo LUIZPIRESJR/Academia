@@ -9,7 +9,8 @@
  *   - ao entrar, junta o que está no aparelho com a nuvem e baixa tudo,
  *     para a conta ficar igual em qualquer aparelho.
  *
- * Regras do Firestore (console): cada conta só lê/grava em users/{seu uid}.
+ * Regras do Firestore (console): cada conta só lê/grava em users/{seu uid};
+ * roles/{email} (acesso de professor) só o administrador grava.
  * A configuração abaixo NÃO é secreta: ela identifica o projeto; a proteção
  * dos dados vem das regras e do login.
  */
@@ -233,6 +234,66 @@
     return true;
   }
 
+  // ---- Professores (permissão guardada na nuvem) ---------------------------
+  // roles/{email} = { professor: true }. Pelas regras do Firestore, cada conta só
+  // lê a própria permissão e só o administrador lê/grava a lista. Assim não há
+  // senha/token de professor no código do app.
+  function roleKey(email) { return String(email || "").trim().toLowerCase(); }
+
+  async function isAdmin() {
+    if (!available || !auth.currentUser) return false;
+    try {
+      await fs.collection("admin").doc("check").get({ source: "server" });
+      return true; // só o administrador tem permissão de ler admin/*
+    } catch (e) {
+      return false;
+    }
+  }
+  async function hasProfessorAccess() {
+    if (!available || !auth.currentUser) return false;
+    try {
+      const snap = await fs.collection("roles").doc(roleKey(auth.currentUser.email)).get({ source: "server" });
+      if (snap.exists && snap.data().professor === true) return true;
+    } catch (e) { /* sem permissão ou offline */ }
+    return isAdmin();
+  }
+  async function listProfessors() {
+    const snap = await fs.collection("roles").get({ source: "server" });
+    return snap.docs
+      .filter((d) => d.data().professor === true)
+      .map((d) => ({ email: d.id, grantedAt: d.data().grantedAt || null }))
+      .sort((a, b) => a.email.localeCompare(b.email));
+  }
+  async function setProfessor(email, allow) {
+    const ref = fs.collection("roles").doc(roleKey(email));
+    if (allow) await ref.set({ professor: true, grantedAt: new Date().toISOString() });
+    else await ref.delete();
+  }
+
+  // ---- Exclusão da conta (LGPD) --------------------------------------------
+  // Apaga todos os dados da conta na nuvem e depois a própria conta.
+  async function deleteAccount(password) {
+    const u = auth && auth.currentUser;
+    if (!u) throw new Error("Entre novamente para excluir a conta.");
+    try {
+      const cred = firebase.auth.EmailAuthProvider.credential(u.email, password);
+      await u.reauthenticateWithCredential(cred);
+    } catch (e) {
+      if (BAD_CREDENTIALS.includes(e.code)) throw new Error("Senha incorreta.");
+      throw friendly(e);
+    }
+    for (const store of SYNC_STORES) {
+      const snap = await storeCol(store).get({ source: "server" });
+      for (let i = 0; i < snap.docs.length; i += 400) {
+        const batch = fs.batch();
+        snap.docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+    }
+    await userDoc().delete();
+    try { await u.delete(); } catch (e) { throw friendly(e); }
+  }
+
   global.Cloud = {
     get available() { return available; },
     ready: () => (authReady || Promise.resolve(null)),
@@ -246,6 +307,11 @@
     afterDelete,
     syncAfterLogin,
     refresh,
+    isAdmin,
+    hasProfessorAccess,
+    listProfessors,
+    setProfessor,
+    deleteAccount,
     BAD_CREDENTIALS
   };
 })(window);

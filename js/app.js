@@ -5,7 +5,7 @@
   "use strict";
 
   // Versão do app — manter igual em version.json e sw.js (CACHE_VERSION).
-  const APP_VERSION = "1.29.0";
+  const APP_VERSION = "1.30.0";
 
   // ---- Estado ------------------------------------------------------------
   const state = {
@@ -118,6 +118,119 @@
     const view = VIEWS[name] || VIEWS.home;
     await view(params);
     window.scrollTo(0, 0);
+    if (state.user && Auth.needsConsent(state.user)) askConsent();
+  }
+
+  // ---- Privacidade (LGPD) -------------------------------------------------
+  function privacyHtml() {
+    return `
+      <h2>Aviso de Privacidade</h2>
+      <div class="privacy-text">
+        <p>O <b>Série Killer</b> é um app de treino desenvolvido e mantido por <b>Luiz Claudio Pires</b>, responsável pelo tratamento dos dados descritos aqui.</p>
+        <h3>Quais dados usamos</h3>
+        <ul>
+          <li>Conta: nome, e-mail e, se você quiser, foto de perfil.</li>
+          <li>Treinos: plano, exercícios, cargas, séries, datas e tempo de treino.</li>
+          <li>Ficha do aluno: idade, sexo, contato, objetivos, medidas e composição corporal e informações de <b>saúde</b> (doenças, lesões, cirurgias, medicamentos, hábitos). Dados de saúde são <b>dados pessoais sensíveis</b> pela LGPD.</li>
+        </ul>
+        <h3>Para que usamos</h3>
+        <p>Somente para criar sua conta, montar e acompanhar seus treinos e sua evolução. Não vendemos nem compartilhamos seus dados para publicidade, e o app não tem anúncios nem rastreamento.</p>
+        <h3>Base legal</h3>
+        <p>Seu <b>consentimento</b>, dado ao criar a conta (LGPD, art. 7º, I, e, para dados de saúde, art. 11, I). Você pode revogá-lo a qualquer momento excluindo a conta.</p>
+        <h3>Onde ficam</h3>
+        <p>No seu aparelho e na sua conta no <b>Google Firebase</b>, com servidores em <b>São Paulo (Brasil)</b>. O acesso exige login, e cada conta só consegue ver os próprios dados.</p>
+        <h3>Alunos cadastrados por professores</h3>
+        <p>Os dados de alunos cadastrados por um professor ficam na conta desse professor, que é responsável por obter a autorização do aluno (ou do responsável, no caso de menores).</p>
+        <h3>Seus direitos</h3>
+        <p>Você pode acessar, corrigir, baixar e excluir seus dados quando quiser, em <b>Perfil → Privacidade e dados</b>. Os dados ficam guardados até você excluir a conta.</p>
+        <h3>Contato</h3>
+        <p>Dúvidas ou pedidos sobre seus dados: fale com o responsável pelo app, Luiz Claudio Pires.</p>
+        <p class="muted small">Versão ${Auth.PRIVACY_VERSION} · dezembro de 2026</p>
+      </div>`;
+  }
+  function openPrivacy() {
+    modal(`${privacyHtml()}<button class="btn" id="pv-ok" style="margin-top:12px">Fechar</button>`);
+    qs("#pv-ok").addEventListener("click", closeModal);
+  }
+  let consentOpen = false;
+  function askConsent() {
+    if (consentOpen) return;
+    consentOpen = true;
+    modal(`
+      ${privacyHtml()}
+      <label class="checkbox-row consent-row" style="margin:14px 0 12px">
+        <input type="checkbox" id="pv-check" />
+        <span>Li e aceito o Aviso de Privacidade, inclusive o uso dos meus dados de saúde e medidas para acompanhar meus treinos.</span>
+      </label>
+      <div class="stack">
+        <button class="btn" id="pv-accept" disabled>Aceitar e continuar</button>
+        <button class="btn secondary" id="pv-decline">Não aceito (sair)</button>
+        <button type="button" class="btn-link danger-link" id="pv-delete">Excluir minha conta e meus dados</button>
+      </div>`, { persistent: true });
+    qs("#pv-delete").addEventListener("click", () => { consentOpen = false; openDeleteAccount(); });
+    qs("#pv-check").addEventListener("change", (e) => { qs("#pv-accept").disabled = !e.target.checked; });
+    qs("#pv-accept").addEventListener("click", async () => {
+      await Auth.acceptPrivacy(state.user.email);
+      state.user.consentAt = new Date().toISOString();
+      state.user.consentVersion = Auth.PRIVACY_VERSION;
+      consentOpen = false;
+      closeModal();
+      toast("Obrigado!", "success");
+    });
+    qs("#pv-decline").addEventListener("click", () => {
+      consentOpen = false;
+      closeModal();
+      Auth.logout();
+      state.user = null;
+      state.plan = null;
+      toast("Sem o aceite não é possível usar a conta.");
+      navigate("login");
+    });
+  }
+
+  // Exclusão da conta: apaga tudo na nuvem e neste aparelho (pede a senha).
+  function openDeleteAccount() {
+    modal(`
+      <h2>Excluir minha conta</h2>
+      <p class="muted">Isso apaga <b>definitivamente</b> sua conta e todos os seus dados (treinos, pesos, ficha, alunos e treinos criados), na nuvem e neste aparelho. <b>Não dá para desfazer.</b></p>
+      <p class="muted small">Se quiser guardar uma cópia, use antes "Baixar meus dados" no Perfil.</p>
+      <div class="form-group" style="margin-top:12px"><label for="da-pass">Digite sua senha para confirmar</label>
+        <div class="pass-wrap">
+          <input class="form-input" id="da-pass" type="password" autocomplete="current-password" placeholder="Sua senha" />
+          <button class="pass-toggle" data-target="da-pass" type="button">${EYE_SVG}</button>
+        </div>
+      </div>
+      <div class="error-text" id="da-error"></div>
+      <div class="stack" style="margin-top:10px">
+        <button class="btn danger" id="da-go">Excluir definitivamente</button>
+        <button class="btn secondary" id="da-cancel">Cancelar</button>
+      </div>`, { persistent: true });
+    bindPasswordToggles();
+    qs("#da-cancel").addEventListener("click", () => {
+      closeModal();
+      if (state.user && Auth.needsConsent(state.user)) askConsent();
+    });
+    qs("#da-go").addEventListener("click", async () => {
+      const btn = qs("#da-go");
+      const err = qs("#da-error");
+      err.textContent = "";
+      const password = qs("#da-pass").value;
+      if (!password) { err.textContent = "Digite sua senha."; return; }
+      btn.disabled = true;
+      btn.textContent = "Excluindo…";
+      try {
+        await Auth.deleteAccount({ email: state.user.email, password });
+        closeModal();
+        state.user = null;
+        state.plan = null;
+        toast("Conta e dados excluídos.", "success");
+        navigate("login");
+      } catch (e) {
+        err.textContent = e.message;
+        btn.disabled = false;
+        btn.textContent = "Excluir definitivamente";
+      }
+    });
   }
 
   // Renderiza uma tela com barra superior (nome + ajuda) e, quando aplicável,
@@ -206,7 +319,7 @@
     app().innerHTML = `
       <div class="auth-wrap">
         <div class="login-logo">
-          <div class="login-atleta" role="img" aria-label="Atleta levantando barra"></div>
+          <div class="login-atleta" role="img" aria-label="Atleta erguendo halteres"></div>
           <h1>SÉRIE KILLER</h1>
           <p>by Luiz Pires</p>
         </div>
@@ -230,8 +343,7 @@
                 <button class="pass-toggle" data-target="l-pass" type="button">${EYE_SVG}</button>
               </div>
             </div>
-            <div class="form-group" id="token-group" style="display:none"><label>Token do professor</label>
-              <input class="form-input" id="l-token" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="Token fornecido pelo administrador" /></div>
+            <p class="muted small" id="prof-hint" style="display:none;margin:-4px 0 12px">O acesso de professor é liberado pelo administrador do app para o seu e-mail.</p>
             <div class="row between" style="align-items:center; margin-bottom:14px">
               <label class="checkbox-row" style="margin:0"><input type="checkbox" id="l-keep" checked /> Manter conectado</label>
               <button type="button" class="btn-link" id="go-register">Cadastrar</button>
@@ -261,6 +373,10 @@
               </div>
               <div class="small" id="match-msg" style="margin-top:6px;min-height:1em"></div>
             </div>
+            <label class="checkbox-row consent-row" style="margin-bottom:12px">
+              <input type="checkbox" id="r-consent" />
+              <span>Li e aceito o <button type="button" class="btn-link inline privacy-link">Aviso de Privacidade</button>, inclusive o uso dos meus dados de saúde e medidas para acompanhar meus treinos.</span>
+            </label>
             <div class="row" style="justify-content:flex-end; margin-bottom:12px">
               <button type="button" class="btn-link" id="go-login">Entrar</button>
             </div>
@@ -268,9 +384,11 @@
             <button class="btn" id="r-submit" disabled>Criar conta</button>
           </div>
         </div>
+        <button type="button" class="btn-link privacy-link auth-privacy">Aviso de Privacidade</button>
       </div>`;
 
     bindPasswordToggles();
+    qsa(".privacy-link").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); openPrivacy(); }));
 
     // Alternância Entrar/Cadastrar por um único link (sem recarregar)
     function showAuthTab(target) {
@@ -291,7 +409,7 @@
       b.addEventListener("click", () => {
         loginRole = b.dataset.role;
         qsa(".role-card").forEach((o) => o.classList.toggle("active", o === b));
-        qs("#token-group").style.display = loginRole === "professor" ? "" : "none";
+        qs("#prof-hint").style.display = loginRole === "professor" ? "" : "none";
       })
     );
 
@@ -299,14 +417,13 @@
       const email = qs("#l-email").value;
       const password = qs("#l-pass").value;
       const keep = qs("#l-keep").checked;
-      const token = qs("#l-token").value;
       const err = qs("#l-error");
       const btn = qs("#l-submit");
       err.textContent = "";
       btn.disabled = true;
       btn.textContent = "Entrando…";
       try {
-        state.user = await Auth.login({ email, password, keep, role: loginRole, token });
+        state.user = await Auth.login({ email, password, keep, role: loginRole });
         toast("Bem-vindo, " + state.user.name.split(" ")[0] + "!", "success");
         navigate("home");
         maybeShowInstall();
@@ -345,12 +462,13 @@
         matchMsg.textContent = match ? "✔ As senhas coincidem" : "✖ As senhas são diferentes";
         matchMsg.style.color = match ? "var(--success)" : "var(--danger)";
       }
-      submit.disabled = !(valid && match && qs("#r-name").value.trim() && Auth.isValidEmail(qs("#r-email").value));
+      submit.disabled = !(valid && match && qs("#r-name").value.trim() && Auth.isValidEmail(qs("#r-email").value) && qs("#r-consent").checked);
     }
 
     [passEl, pass2El, qs("#r-name"), qs("#r-email")].forEach((el) =>
       el.addEventListener("input", refresh)
     );
+    qs("#r-consent").addEventListener("change", refresh);
 
     submit.addEventListener("click", async () => {
       const err = qs("#r-error");
@@ -361,7 +479,8 @@
         const user = await Auth.register({
           name: qs("#r-name").value,
           email: qs("#r-email").value,
-          password: passEl.value
+          password: passEl.value,
+          consent: qs("#r-consent").checked
         });
         Auth.setSession(user.email, true);
         state.user = user;
@@ -1406,6 +1525,10 @@
         <button class="modal-x" id="as-x" aria-label="Fechar">×</button>
       </div>
       <div class="student-form">${buildStudentFormHtml(editing ? existing.data : {})}</div>
+      <label class="checkbox-row consent-row" style="margin:12px 0 6px">
+        <input type="checkbox" id="as-consent" ${editing && existing.consentAt ? "checked" : ""} />
+        <span>O aluno (ou o responsável, se for menor de idade) autorizou o registro destes dados, inclusive de saúde, conforme o <b>Aviso de Privacidade</b> do app.</span>
+      </label>
       <div class="error-text" id="as-error"></div>
       <div class="stack" style="margin-top:8px">
         <button class="btn" id="as-save">${editing ? "Salvar alterações" : "Salvar aluno"}</button>
@@ -1417,9 +1540,11 @@
     qs("#as-save").addEventListener("click", async () => {
       const { name, data } = readStudentForm();
       if (!name) { qs("#as-error").textContent = "Informe pelo menos o nome do aluno."; return; }
+      if (!qs("#as-consent").checked) { qs("#as-error").textContent = "Confirme que o aluno autorizou o registro dos dados."; return; }
+      const consentAt = (editing && existing.consentAt) || new Date().toISOString();
       const rec = editing
-        ? { ...existing, name, data, updatedAt: new Date().toISOString() }
-        : { id: `${state.user.email}|${Date.now()}`, owner: state.user.email, name, data, createdAt: new Date().toISOString() };
+        ? { ...existing, name, data, consentAt, updatedAt: new Date().toISOString() }
+        : { id: `${state.user.email}|${Date.now()}`, owner: state.user.email, name, data, consentAt, createdAt: new Date().toISOString() };
       await DB.put("students", rec);
       toast(editing ? "Aluno atualizado!" : "Aluno adicionado!", "success");
       closeModal();
@@ -1731,10 +1856,35 @@
         <button class="btn" id="cp-save">${SAVE_SVG} Salvar nova senha</button>
       </div>
 
+      <div class="card tap prof-card hidden" id="admin-area">
+        <div>
+          <h3>Professores autorizados</h3>
+          <div class="muted small">Administrador: libere ou remova o acesso de professor</div>
+        </div>
+        <span class="chev">›</span>
+      </div>
+
+      <div class="card">
+        <h3>Privacidade e dados</h3>
+        <div class="muted small" style="margin-bottom:12px">Seus dados ficam na sua conta. Você pode baixá-los ou excluí-los quando quiser.</div>
+        <div class="stack">
+          <button class="btn outline" id="pv-open">Ver Aviso de Privacidade</button>
+          <button class="btn outline" id="pv-export">Baixar meus dados</button>
+          <button type="button" class="btn-link danger-link" id="pv-del">Excluir minha conta e meus dados</button>
+        </div>
+      </div>
+
       <button class="btn danger" id="logout">${DOOR_SVG} Sair da conta</button>
       <p class="center muted small" style="margin-top:14px">Série Killer by Luiz Pires · v${APP_VERSION}</p>`,
       { active: "perfil" }
     );
+
+    qs("#pv-open").addEventListener("click", openPrivacy);
+    qs("#pv-export").addEventListener("click", exportBackup);
+    qs("#pv-del").addEventListener("click", openDeleteAccount);
+    const adminArea = qs("#admin-area");
+    adminArea.addEventListener("click", () => navigate("professores"));
+    if (window.Cloud) Cloud.isAdmin().then((ok) => { if (ok && document.body.contains(adminArea)) adminArea.classList.remove("hidden"); });
 
     // Foto (campo redondo)
     const field = qs("#avatar-field");
@@ -1844,6 +1994,66 @@
   }
 
   // ---- Área do Professor -------------------------------------------------
+  // ---- Professores autorizados (só o administrador) ----------------------
+  VIEWS.professores = async function () {
+    renderScreen(`<h1>Professores autorizados</h1><div class="card"><p class="muted">Carregando…</p></div>`, { active: "perfil", nav: true });
+    if (!(await Cloud.isAdmin())) {
+      renderScreen(`<h1>Professores autorizados</h1>${emptyState("🔒", "Acesso restrito", "Somente o administrador do app pode ver esta página.")}`, { active: "perfil" });
+      return;
+    }
+    let list = [];
+    let loadError = "";
+    try { list = await Cloud.listProfessors(); } catch (e) { loadError = "Não foi possível carregar (sem internet?)."; }
+    renderScreen(
+      `
+      <div class="top-header"><h1 style="margin:0">Professores autorizados</h1>
+        <button class="btn sm secondary" id="pf-back">Voltar</button></div>
+      <div class="card">
+        <h3>Liberar acesso de professor</h3>
+        <div class="muted small" style="margin-bottom:12px">Digite o e-mail da conta do professor. Ele entra escolhendo <b>Professor</b> na tela de login. Não há mais token.</div>
+        <div class="form-group"><input class="form-input" id="pf-email" type="email" placeholder="professor@email.com" autocomplete="off" autocapitalize="off" /></div>
+        <div class="error-text" id="pf-error">${esc(loadError)}</div>
+        <button class="btn" id="pf-add">Liberar acesso</button>
+      </div>
+      <div class="card">
+        <h3>Com acesso (${list.length})</h3>
+        ${list.length ? list.map((p) => `
+          <div class="ficha-row" style="align-items:center">
+            <span class="ficha-k" style="word-break:break-all">${esc(p.email)}</span>
+            <button class="btn xs danger" data-rm="${esc(p.email)}">Remover</button>
+          </div>`).join("") : `<p class="muted small">Nenhum professor liberado ainda.</p>`}
+      </div>`,
+      { active: "perfil" }
+    );
+    qs("#pf-back").addEventListener("click", () => navigate("perfil"));
+    qs("#pf-add").addEventListener("click", async () => {
+      const email = qs("#pf-email").value.trim().toLowerCase();
+      const err = qs("#pf-error");
+      err.textContent = "";
+      if (!Auth.isValidEmail(email)) { err.textContent = "E-mail inválido."; return; }
+      try {
+        await Cloud.setProfessor(email, true);
+        toast("Acesso de professor liberado.", "success");
+        VIEWS.professores();
+      } catch (e) {
+        err.textContent = "Não foi possível salvar: " + (e.code || e.message);
+      }
+    });
+    qsa("[data-rm]").forEach((b) =>
+      b.addEventListener("click", () =>
+        confirmModal("Remover acesso?", `${b.dataset.rm} não poderá mais entrar como professor.`, async () => {
+          try {
+            await Cloud.setProfessor(b.dataset.rm, false);
+            toast("Acesso removido.", "success");
+          } catch (e) {
+            toast("Erro: " + (e.code || e.message), "error");
+          }
+          VIEWS.professores();
+        }, "Remover", true)
+      )
+    );
+  };
+
   VIEWS.professor = async function () {
     await loadPlan();
     const planSummary = state.plan
@@ -2035,14 +2245,21 @@
   // ======================================================================
   //  Backup
   // ======================================================================
+  // "Baixar meus dados": só os dados da conta logada (nunca de outras contas do aparelho).
   async function exportBackup() {
-    const dump = { app: "ELTECH Personality", version: 1, exportedAt: new Date().toISOString(), data: {} };
-    for (const store of DB.stores) dump.data[store] = await DB.getAll(store);
+    const me = (state.user.email || "").toLowerCase();
+    const dump = { app: "ELTECH Personality", version: 1, exportedAt: new Date().toISOString(), account: me, data: {} };
+    for (const store of DB.stores) {
+      const all = await DB.getAll(store);
+      dump.data[store] = store === "users"
+        ? all.filter((u) => (u.email || "").toLowerCase() === me).map(({ passwordHash, salt, ...u }) => u)
+        : all.filter((r) => (r.owner || "").toLowerCase() === me);
+    }
     const blob = new Blob([JSON.stringify(dump, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `personality-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `serie-killer-meus-dados-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
     toast("Backup exportado!", "success");

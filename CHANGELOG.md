@@ -5,6 +5,28 @@ O formato segue, de forma simplificada, o [Versionamento Semântico](https://sem
 > Ao publicar uma nova versão, mantenha o mesmo número em **3 lugares**:
 > `version.json`, `sw.js` (`CACHE_VERSION`) e `js/app.js` (`APP_VERSION`).
 
+## [1.30.0] — 2026-12-08
+
+### Segurança
+- **Fim dos tokens de professor no código.** O acesso de professor agora é uma permissão
+  da conta, guardada na nuvem (`roles/{e-mail}`) e protegida pelas regras do Firestore.
+  O administrador libera ou remove professores em **Perfil → Professores autorizados**.
+  Os tokens antigos deixam de funcionar.
+
+### Privacidade (LGPD)
+- **Aviso de Privacidade** (no login, no cadastro e no Perfil): quais dados, para quê,
+  base legal (consentimento; dados de saúde são sensíveis), onde ficam (Firebase, São Paulo)
+  e direitos do titular.
+- **Consentimento** obrigatório no cadastro. Contas existentes veem o aviso uma vez e aceitam
+  (ou saem / excluem a conta).
+- **Cadastro de aluno pelo professor** exige confirmar a autorização do aluno (ou responsável).
+- **Perfil → Privacidade e dados:** "Baixar meus dados" (somente da conta logada) e
+  **"Excluir minha conta e meus dados"** (apaga na nuvem e no aparelho, com confirmação por senha).
+
+### Visual
+- **Nova imagem no login:** atleta erguendo halteres (ilustração própria, gerada por IA),
+  no lugar da imagem de banco de imagens.
+
 ## [1.29.0] — 2026-12-08
 
 ### Novidade
@@ -183,8 +205,8 @@ O formato segue, de forma simplificada, o [Versionamento Semântico](https://sem
 
 ### Perfis de acesso: Aluno e Professor
 - No login, agora há um seletor **Aluno / Professor** (o cadastro é o mesmo para os dois).
-- **Login de professor** exige, além de e-mail/nome + senha corretos, um **token** válido
-  (por ora: EltechVitor, EltechBeatriz). Sem token válido, não entra como professor.
+- **Login de professor** exige, além de e-mail/nome + senha corretos, um **token** válido.
+  Sem token válido, não entra como professor. *(Substituído na v1.30.0 pela liberação por e-mail.)*
 - **Professor** tem navegação própria: **Home · Criar treino · Alunos · Perfil** (Home e Perfil
   iguais aos do aluno). **Criar treino** e **Alunos** são telas placeholder por enquanto.
 
