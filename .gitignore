@@ -1,0 +1,18 @@
+# Sistema operacional
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editores
+.vscode/
+.idea/
+*.swp
+
+# Backups e temporários
+*.bak
+*.tmp
+*~
+
+# Dependências (ferramenta de build p/ gerar o modelo Excel)
+node_modules/
+package-lock.json
