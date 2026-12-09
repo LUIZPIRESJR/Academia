@@ -333,6 +333,55 @@ textarea.input, textarea.form-input { min-height: 70px; resize: vertical; }
 .wk-timer { display: flex; align-items: center; gap: 8px; flex: none; }
 .wk-time { font-family: var(--mono); font-size: 1.2rem; font-weight: 700; min-width: 58px; text-align: right; }
 
+/* ---- Evolução ----------------------------------------------------------- */
+.evo-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: var(--gap); }
+.evo-stat { padding: 14px; border-radius: 14px; background: var(--glass-2); border: 1px solid var(--stroke); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+.evo-stat .es-num { font-size: 1.55rem; font-weight: 800; font-family: var(--mono); line-height: 1.1; color: var(--text); white-space: nowrap; }
+.evo-stat .es-lbl { font-size: .74rem; color: var(--text2); margin-top: 5px; }
+.evo-stat.hero { background: var(--grad); border-color: transparent; box-shadow: 0 8px 22px rgba(var(--primary-rgb), .28); }
+.evo-stat.hero .es-num, .evo-stat.hero .es-lbl { color: var(--primary-ink); }
+@media (min-width: 560px) { .evo-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+.chart line, .chart text, .chart path, .chart circle, .chart polyline { pointer-events: none; }
+.chart .ax { fill: var(--text3); font-size: 11px; font-family: var(--font); }
+.chart .lbl { fill: var(--text); font-size: 11px; font-weight: 700; font-family: var(--font); }
+.chart .grid { stroke: var(--stroke); stroke-width: 1; }
+.chart .base { stroke: var(--stroke-strong); stroke-width: 1; }
+.chart .bar { fill: var(--primary); }
+.chart .hit { fill: transparent; cursor: pointer; }
+.chart .hit.bar-on { fill: rgba(var(--primary-rgb), .10); }
+.chart .line { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .pt { fill: var(--primary); stroke: var(--bg); stroke-width: 2; }
+.chart .pt.pr { stroke: var(--primary); stroke-width: 2; fill: var(--bg); }
+.chart .xhair { stroke: var(--text3); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart-tip { position: absolute; left: 0; top: 0; pointer-events: none; transform: translate(-50%, calc(-100% - 10px)); background: var(--text); color: var(--bg); padding: 6px 10px; border-radius: 9px; font-size: .78rem; line-height: 1.35; text-align: center; white-space: nowrap; opacity: 0; transition: opacity .12s; z-index: 2; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+.chart-tip.show { opacity: 1; }
+
+.evo-feed-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--stroke); }
+.evo-feed-row:first-of-type { border-top: none; }
+.ef-ico { font-size: 1.25rem; flex: none; width: 28px; text-align: center; }
+.ef-main { flex: 1; min-width: 0; }
+.ef-title { font-weight: 600; font-size: .92rem; }
+.ef-date { font-size: .76rem; color: var(--text3); margin-top: 2px; }
+.ef-val { flex: none; font-family: var(--mono); font-weight: 700; font-size: .88rem; text-align: right; }
+
+.evo-ex { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin-bottom: 10px; }
+.ee-spark { flex: none; width: 64px; height: 26px; }
+.ee-spark polyline { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ee-spark circle { fill: var(--primary); }
+.ee-main { flex: 1; min-width: 0; }
+.ee-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ee-sub { font-size: .78rem; color: var(--text2); margin-top: 3px; }
+.ee-up { color: var(--text); font-weight: 700; }
+.ee-up .arr { color: var(--success); }
+.ee-load { flex: none; font-family: var(--mono); font-weight: 800; font-size: 1.05rem; text-align: right; }
+
+.evo-tr { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; padding: 9px 0; border-top: 1px solid var(--stroke); font-size: .9rem; }
+.evo-tr span:not(:first-child) { text-align: right; min-width: 70px; }
+.evo-th { border-top: none; color: var(--text3); font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
+
 /* ---- Calendário (Agenda) ---------------------------------------------- */
 .cal.card { width: 100%; box-sizing: border-box; }
 .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }

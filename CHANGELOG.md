@@ -5,6 +5,19 @@ O formato segue, de forma simplificada, o [Versionamento Semântico](https://sem
 > Ao publicar uma nova versão, mantenha o mesmo número em **3 lugares**:
 > `version.json`, `sw.js` (`CACHE_VERSION`) e `js/app.js` (`APP_VERSION`).
 
+## [1.31.0] — 2026-12-09
+
+### Nova tela: Evolução (aluno)
+- **Resumo:** treinos e tempo no mês, **semanas seguidas** treinando 🔥 e **recordes no mês**.
+  - Gráfico de **treinos por semana** (últimas 12 semanas): toque numa barra para ver o total.
+  - **Conquistas recentes:** novos recordes de carga e marcos (1º, 5º, 10º, 25º… treino).
+- **Cargas:** lista de exercícios com a carga atual, quanto subiu desde o início e um mini gráfico.
+  - Toque num exercício para ver o **gráfico da carga ao longo do tempo** (com o recorde marcado)
+    e o histórico com data, carga e **volume** (séries × repetições × carga).
+- Os dados vêm dos treinos **finalizados** (carga digitada no campo Peso). Nada muda no que é salvo.
+- Gráficos desenhados em SVG, sem biblioteca: funcionam offline e nos temas claro e escuro.
+- Professor: a tela Evolução continua "Em breve" (acompanhar alunos virá numa próxima versão).
+
 ## [1.30.1] — 2026-12-08
 
 ### Correção

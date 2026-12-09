@@ -74,8 +74,7 @@ PERSONALITY/
 
 ## 🛣 Próximos módulos (roadmap)
 
-Gráficos de evolução · avaliação física · biblioteca de exercícios · calendário/agenda ·
-recordes · hábitos · check-in diário · notificações · relatórios em PDF · gamificação.
+Evolução: corpo (medidas) e acompanhamento pelo professor · avaliação física · hábitos · check-in diário · notificações · relatórios em PDF · gamificação.
 
 A arquitetura (IndexedDB com stores já reservadas, código modular) foi pensada para crescer
 sem reescrever a base.

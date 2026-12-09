@@ -5,7 +5,7 @@
   "use strict";
 
   // Versão do app — manter igual em version.json e sw.js (CACHE_VERSION).
-  const APP_VERSION = "1.30.1";
+  const APP_VERSION = "1.31.0";
 
   // ---- Estado ------------------------------------------------------------
   const state = {
@@ -934,13 +934,366 @@
     d.style.color = timerRemaining > 0 && timerRemaining <= 5 ? "var(--warn)" : "var(--text)";
   }
 
-  // ---- Evolução (placeholder do próximo módulo) --------------------------
+  // ---- Evolução -----------------------------------------------------------
+  // Aluno: aba "Resumo" (frequência, tempo, sequência, recordes) e aba "Cargas"
+  // (carga de cada exercício ao longo do tempo). Tudo vem do histórico de treinos
+  // finalizados (store "history"), que já guarda a carga usada em cada exercício.
+  // Professor: em breve (acompanhar a evolução dos alunos).
   VIEWS.evolucao = async function () {
+    if (state.user && state.user.role === "professor") {
+      renderScreen(
+        `<h1>Evolução</h1>${emptyState("📈", "Em breve", "Aqui você vai acompanhar a evolução dos seus alunos: frequência, cargas e recordes.")}`,
+        { active: "evolucao", help: "evolucaoProf" }
+      );
+      return;
+    }
+    const sessions = await DB.getAllByIndex("history", "owner", state.user.email);
+    const a = analyzeHistory(sessions);
+    if (!a.list.length) {
+      renderScreen(
+        `<h1>Evolução</h1>${emptyState("📈", "Sem treinos ainda", "Finalize seu primeiro treino para ver aqui sua frequência, suas cargas e seus recordes.")}`,
+        { active: "evolucao" }
+      );
+      return;
+    }
+    const tab = state.evoTab === "cargas" ? "cargas" : "resumo";
+    const chip = (key, label) =>
+      `<button class="chip ${tab === key ? "active" : ""}" data-tab="${key}" role="tab" aria-selected="${tab === key}">${label}</button>`;
     renderScreen(
-      `<h1>Evolução</h1>${emptyState("📈", "Em breve", "Esta área estará disponível em breve.")}`,
+      `<h1>Evolução</h1>
+      <div class="day-chips" role="tablist">${chip("resumo", "Resumo")}${chip("cargas", "Cargas")}</div>
+      ${tab === "cargas" ? evoCargasHTML(a) : evoResumoHTML(a)}`,
       { active: "evolucao" }
     );
+    qsa("[data-tab]").forEach((b) =>
+      b.addEventListener("click", () => { state.evoTab = b.dataset.tab; VIEWS.evolucao(); })
+    );
+    if (tab === "resumo") {
+      drawBarChart(qs("#evo-weeks"), evoWeekData(a), "Treinos por semana nas últimas 12 semanas");
+    } else {
+      qsa("[data-ex]").forEach((c) =>
+        c.addEventListener("click", () => openExerciseEvolution(a.exercises[+c.dataset.ex]))
+      );
+    }
   };
+
+  const EVO_MILESTONES = [1, 5, 10, 25, 50, 75, 100, 150, 200, 300, 400, 500];
+
+  function isoToDate(iso) { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); }
+  function fmtBR(iso) { const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; }
+  function fmtShort(iso) { const [, m, d] = iso.split("-"); return `${d}/${m}`; }
+  function fmtMonthYear(iso) { const [y, m] = iso.split("-"); return `${m}/${y}`; }
+  function addDaysISO(iso, n) { const d = isoToDate(iso); d.setDate(d.getDate() + n); return localDateISO(d); }
+  // Semana começando na segunda-feira.
+  function weekStartISO(iso) { const d = isoToDate(iso); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return localDateISO(d); }
+  function fmtNum(n) { return (Math.round(n * 10) / 10).toLocaleString("pt-BR"); }
+  function fmtKg(n) { return `${fmtNum(n)} kg`; }
+  function fmtHoursMin(sec) {
+    const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+    return h ? `${h}h${String(m).padStart(2, "0")}` : `${m} min`;
+  }
+  // "10-12" -> 10 ; "4" -> 4 ; "" -> 0
+  function firstNum(v) { const m = String(v == null ? "" : v).match(/\d+(?:[.,]\d+)?/); return m ? parseFloat(m[0].replace(",", ".")) : 0; }
+
+  // Ordena o histórico e monta, por exercício, a série de cargas (um ponto por dia,
+  // com a maior carga do dia) e a lista de recordes pessoais (carga acima da melhor anterior).
+  function analyzeHistory(sessions) {
+    const list = (sessions || [])
+      .filter((s) => s && /^\d{4}-\d{2}-\d{2}$/.test(s.date || ""))
+      .sort((p, q) =>
+        p.date === q.date ? String(p.finishedAt || "").localeCompare(String(q.finishedAt || "")) : p.date < q.date ? -1 : 1
+      );
+    const byName = new Map();
+    const prs = [];
+    list.forEach((s) => {
+      (s.exercises || []).forEach((ex) => {
+        const w = typeof ex.weight === "number" && isFinite(ex.weight) && ex.weight > 0 ? ex.weight : null;
+        const name = String(ex.name || "").trim();
+        if (w == null || !name) return;
+        const key = name.toLowerCase();
+        let e = byName.get(key);
+        if (!e) { e = { name, points: [], best: null }; byName.set(key, e); }
+        const volume = firstNum(ex.sets) * firstNum(ex.reps) * w;
+        let pt = e.points[e.points.length - 1];
+        if (pt && pt.date === s.date) {
+          pt.weight = Math.max(pt.weight, w);
+          pt.volume = Math.max(pt.volume, volume);
+        } else {
+          pt = { date: s.date, weight: w, volume, pr: false };
+          e.points.push(pt);
+        }
+        if (e.best != null && w > e.best) {
+          prs.push({ date: s.date, name, weight: w, delta: w - e.best });
+          pt.pr = true;
+        }
+        if (e.best == null || w > e.best) e.best = w;
+      });
+    });
+    return { list, exercises: [...byName.values()], prs };
+  }
+
+  // Semanas seguidas com pelo menos 1 treino. A semana atual ainda sem treino não quebra a sequência.
+  function evoWeekStreak(list, todayISO) {
+    const weeks = new Set(list.map((s) => weekStartISO(s.date)));
+    let cur = weekStartISO(todayISO);
+    if (!weeks.has(cur)) cur = addDaysISO(cur, -7);
+    let n = 0;
+    while (weeks.has(cur)) { n++; cur = addDaysISO(cur, -7); }
+    return n;
+  }
+
+  function evoWeekData(a) {
+    const counts = {};
+    a.list.forEach((s) => { const w = weekStartISO(s.date); counts[w] = (counts[w] || 0) + 1; });
+    const cur = weekStartISO(localDateISO());
+    const out = [];
+    for (let i = 11; i >= 0; i--) {
+      const w = addDaysISO(cur, -7 * i);
+      const v = counts[w] || 0;
+      out.push({
+        label: i === 0 ? "Esta" : fmtShort(w),
+        value: v,
+        showLabel: i % 3 === 0,
+        tip: `<b>${v} treino${v === 1 ? "" : "s"}</b><br>${fmtShort(w)} a ${fmtShort(addDaysISO(w, 6))}`
+      });
+    }
+    return out;
+  }
+
+  function evoFeed(a) {
+    const ev = a.prs.map((p) => ({
+      date: p.date, ico: "🏆", title: `Novo recorde: ${esc(p.name)}`,
+      val: `${fmtKg(p.weight)} <span class="muted">(+${fmtKg(p.delta)})</span>`
+    }));
+    a.list.forEach((s, i) => {
+      if (EVO_MILESTONES.includes(i + 1))
+        ev.push({ date: s.date, ico: "🎯", title: i === 0 ? "Primeiro treino concluído" : `${i + 1}º treino concluído`, val: "" });
+    });
+    ev.sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : 0));
+    return ev.slice(0, 6);
+  }
+
+  function evoResumoHTML(a) {
+    const today = localDateISO();
+    const ym = today.slice(0, 7);
+    const month = a.list.filter((s) => s.date.startsWith(ym));
+    const monthSec = month.reduce((t, s) => t + (s.durationSec || 0), 0);
+    const totalSec = a.list.reduce((t, s) => t + (s.durationSec || 0), 0);
+    const prsMonth = a.prs.filter((p) => p.date.startsWith(ym)).length;
+    const streak = evoWeekStreak(a.list, today);
+    const stat = (num, lbl, hero) =>
+      `<div class="evo-stat${hero ? " hero" : ""}"><div class="es-num">${num}</div><div class="es-lbl">${lbl}</div></div>`;
+    const feed = evoFeed(a)
+      .map(
+        (e) => `
+        <div class="evo-feed-row">
+          <span class="ef-ico" aria-hidden="true">${e.ico}</span>
+          <div class="ef-main"><div class="ef-title">${e.title}</div><div class="ef-date">${fmtBR(e.date)}</div></div>
+          ${e.val ? `<div class="ef-val">${e.val}</div>` : ""}
+        </div>`
+      )
+      .join("");
+    return `
+      <div class="evo-stats">
+        ${stat(month.length, "Treinos no mês", true)}
+        ${stat(fmtHoursMin(monthSec), "Tempo no mês")}
+        ${stat(`${streak} 🔥`, streak === 1 ? "Semana seguida" : "Semanas seguidas")}
+        ${stat(prsMonth, prsMonth === 1 ? "Recorde no mês" : "Recordes no mês")}
+      </div>
+      <div class="card">
+        <h3>Treinos por semana</h3>
+        <p class="muted small" style="margin:2px 0 10px">Últimas 12 semanas · toque numa barra</p>
+        <div class="chart" id="evo-weeks"></div>
+      </div>
+      <div class="card">
+        <h3>Conquistas recentes</h3>
+        ${feed || `<p class="muted small">Registre o peso dos exercícios para ganhar recordes.</p>`}
+      </div>
+      <p class="muted small center">${a.list.length} treino(s) no total · ${fmtHoursMin(totalSec)} treinando</p>`;
+  }
+
+  function evoSpark(points) {
+    const W = 64, H = 26, p = 3;
+    if (points.length < 2) return `<svg class="ee-spark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><circle cx="${W / 2}" cy="${H / 2}" r="3"/></svg>`;
+    const ws = points.map((q) => q.weight);
+    const lo = Math.min(...ws), hi = Math.max(...ws);
+    const pts = points
+      .map((q, i) => {
+        const x = p + ((W - 2 * p) * i) / (points.length - 1);
+        const y = hi === lo ? H / 2 : p + (H - 2 * p) * (1 - (q.weight - lo) / (hi - lo));
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ");
+    return `<svg class="ee-spark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline points="${pts}"/></svg>`;
+  }
+
+  function evoCargasHTML(a) {
+    if (!a.exercises.length)
+      return emptyState("⚖️", "Sem cargas registradas", "Durante o treino, digite no campo Peso a carga usada em cada exercício. Ao finalizar, ela aparece aqui.");
+    const order = a.exercises
+      .map((e, i) => ({ e, i }))
+      .sort((p, q) => {
+        const dp = p.e.points[p.e.points.length - 1].date, dq = q.e.points[q.e.points.length - 1].date;
+        return dp === dq ? p.e.name.localeCompare(q.e.name, "pt-BR") : dp < dq ? 1 : -1;
+      });
+    const rows = order
+      .map(({ e, i }) => {
+        const first = e.points[0], last = e.points[e.points.length - 1];
+        const d = last.weight - first.weight;
+        let sub;
+        if (e.points.length === 1) sub = `1 registro · ${fmtShort(last.date)}`;
+        else if (d > 0) sub = `<span class="ee-up"><span class="arr">▲</span> +${fmtKg(d)}</span> desde ${fmtMonthYear(first.date)}`;
+        else if (d < 0) sub = `▼ −${fmtKg(-d)} desde ${fmtMonthYear(first.date)}`;
+        else sub = `= mesma carga desde ${fmtMonthYear(first.date)}`;
+        if (e.best > last.weight) sub += ` · recorde ${fmtKg(e.best)}`;
+        return `
+        <div class="card tap evo-ex" data-ex="${i}" role="button" tabindex="0">
+          ${evoSpark(e.points)}
+          <div class="ee-main"><div class="ee-name">${esc(e.name)}</div><div class="ee-sub">${sub}</div></div>
+          <div class="ee-load">${fmtKg(last.weight)}</div>
+        </div>`;
+      })
+      .join("");
+    return `<p class="muted small" style="margin:0 0 12px">Carga atual de cada exercício. Toque para ver o gráfico.</p>${rows}`;
+  }
+
+  function openExerciseEvolution(e) {
+    if (!e) return;
+    const last = e.points[e.points.length - 1];
+    const rows = e.points
+      .slice()
+      .reverse()
+      .map(
+        (p) => `<div class="evo-tr"><span>${fmtBR(p.date)}</span><span class="mono">${fmtKg(p.weight)}${p.pr ? " 🏆" : ""}</span><span class="mono">${p.volume ? fmtKg(p.volume) : "—"}</span></div>`
+      )
+      .join("");
+    modal(`
+      <div class="row between" style="margin-bottom:6px"><h2 style="margin:0">${esc(e.name)}</h2><button class="modal-x" id="ee-x" aria-label="Fechar">×</button></div>
+      <p class="muted small">Atual <b>${fmtKg(last.weight)}</b> · Recorde <b>${fmtKg(e.best)}</b> · ${e.points.length} registro(s)</p>
+      <div class="chart" id="ee-chart" style="margin:14px 0 4px"></div>
+      <h3 style="margin:16px 0 4px">Histórico</h3>
+      <div class="evo-table"><div class="evo-tr evo-th"><span>Data</span><span>Carga</span><span>Volume</span></div>${rows}</div>
+      <p class="muted small" style="margin-top:8px">Volume = séries × repetições × carga.</p>
+      <button class="btn" id="ee-ok" style="margin-top:12px">Fechar</button>`);
+    qs("#ee-x").addEventListener("click", closeModal);
+    qs("#ee-ok").addEventListener("click", closeModal);
+    drawLineChart(qs("#ee-chart"), e.points, `Carga de ${e.name} ao longo do tempo`);
+  }
+
+  // ---- Gráficos em SVG (sem biblioteca, funcionam offline) ----------------
+  function chartTip(el, html, x, y) {
+    const tip = qs(".chart-tip", el);
+    if (!tip) return;
+    tip.innerHTML = html;
+    tip.classList.add("show");
+    const half = tip.offsetWidth / 2;
+    tip.style.left = `${Math.min(Math.max(x, half), el.clientWidth - half)}px`;
+    tip.style.top = `${y}px`;
+  }
+  function hideChartTip(el) { const t = qs(".chart-tip", el); if (t) t.classList.remove("show"); }
+
+  function niceTicks(lo, hi, count) {
+    if (lo === hi) { lo -= 5; hi += 5; }
+    lo = Math.max(0, lo);
+    const raw = (hi - lo) / count;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+    const out = [];
+    for (let v = Math.floor(lo / step) * step; v <= Math.ceil(hi / step) * step + 1e-9; v += step) out.push(+v.toFixed(6));
+    return out;
+  }
+
+  function drawBarChart(el, data, label) {
+    if (!el) return;
+    const W = Math.max(260, Math.floor(el.clientWidth || 300)), H = 170;
+    const pL = 26, pR = 6, pT = 12, pB = 24;
+    const max = Math.max(0, ...data.map((d) => d.value));
+    const yMax = max <= 4 ? Math.max(1, max) : Math.ceil(max / 2) * 2;
+    const ticks = yMax <= 4 ? Array.from({ length: yMax + 1 }, (_, i) => i) : [0, yMax / 2, yMax];
+    const iw = W - pL - pR, ih = H - pT - pB, cw = iw / data.length;
+    const bw = Math.max(6, Math.min(22, cw - 4));
+    const y = (v) => pT + ih * (1 - v / yMax);
+    let g = ticks
+      .map((t) => `<line class="grid" x1="${pL}" x2="${W - pR}" y1="${y(t)}" y2="${y(t)}"/><text class="ax" x="${pL - 7}" y="${y(t) + 4}" text-anchor="end">${t}</text>`)
+      .join("");
+    data.forEach((d, i) => {
+      const cx = pL + cw * i + cw / 2, x = cx - bw / 2, base = y(0);
+      if (d.value > 0) {
+        const top = y(d.value), r = Math.min(4, base - top, bw / 2);
+        g += `<path class="bar" d="M${x},${base}V${top + r}Q${x},${top} ${x + r},${top}H${x + bw - r}Q${x + bw},${top} ${x + bw},${top + r}V${base}Z"/>`;
+      }
+      if (d.showLabel) g += `<text class="ax" x="${cx}" y="${H - 6}" text-anchor="middle">${esc(d.label)}</text>`;
+    });
+    g += `<line class="base" x1="${pL}" x2="${W - pR}" y1="${y(0)}" y2="${y(0)}"/>`;
+    g += data.map((d, i) => `<rect class="hit" data-i="${i}" x="${pL + cw * i}" y="${pT}" width="${cw}" height="${ih}"/>`).join("");
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(label)}">${g}</svg><div class="chart-tip"></div>`;
+    const svg = qs("svg", el);
+    const show = (i) => {
+      const s = svg.getBoundingClientRect().width / W;
+      qsa(".bar-on", el).forEach((r) => r.classList.remove("bar-on"));
+      qs(`.hit[data-i="${i}"]`, el).classList.add("bar-on");
+      chartTip(el, data[i].tip, (pL + cw * i + cw / 2) * s, y(data[i].value) * s);
+    };
+    qsa(".hit", el).forEach((r) => {
+      r.addEventListener("pointerenter", () => show(+r.dataset.i));
+      r.addEventListener("click", () => show(+r.dataset.i));
+    });
+    svg.addEventListener("pointerleave", (ev) => {
+      if (ev.pointerType === "mouse") { hideChartTip(el); qsa(".bar-on", el).forEach((r) => r.classList.remove("bar-on")); }
+    });
+  }
+
+  function drawLineChart(el, pts, label) {
+    if (!el || !pts.length) return;
+    const W = Math.max(260, Math.floor(el.clientWidth || 300)), H = 200;
+    const pL = 40, pR = 14, pT = 26, pB = 26;
+    const ws = pts.map((p) => p.weight);
+    const ticks = niceTicks(Math.min(...ws), Math.max(...ws), 4);
+    const lo = ticks[0], hi = ticks[ticks.length - 1];
+    const ts = pts.map((p) => isoToDate(p.date).getTime());
+    const t0 = ts[0], t1 = ts[ts.length - 1];
+    const iw = W - pL - pR, ih = H - pT - pB;
+    const xs = ts.map((t) => (t1 === t0 ? pL + iw / 2 : pL + (iw * (t - t0)) / (t1 - t0)));
+    const y = (v) => pT + ih * (1 - (v - lo) / (hi - lo));
+    let g = ticks
+      .map((t) => `<line class="grid" x1="${pL}" x2="${W - pR}" y1="${y(t)}" y2="${y(t)}"/><text class="ax" x="${pL - 7}" y="${y(t) + 4}" text-anchor="end">${fmtNum(t)}</text>`)
+      .join("");
+    if (pts.length === 1) {
+      g += `<text class="ax" x="${xs[0]}" y="${H - 6}" text-anchor="middle">${fmtShort(pts[0].date)}</text>`;
+    } else {
+      g += `<text class="ax" x="${pL}" y="${H - 6}" text-anchor="start">${fmtShort(pts[0].date)}</text>`;
+      g += `<text class="ax" x="${W - pR}" y="${H - 6}" text-anchor="end">${fmtShort(pts[pts.length - 1].date)}</text>`;
+      g += `<polyline class="line" points="${pts.map((p, i) => `${xs[i].toFixed(1)},${y(p.weight).toFixed(1)}`).join(" ")}"/>`;
+    }
+    g += `<line class="xhair" x1="0" x2="0" y1="${pT}" y2="${pT + ih}" style="display:none"/>`;
+    g += pts.map((p, i) => `<circle class="pt${p.pr ? " pr" : ""}" cx="${xs[i].toFixed(1)}" cy="${y(p.weight).toFixed(1)}" r="${p.pr ? 5 : 4}"/>`).join("");
+    // Rótulo direto só no recorde (primeira vez que a carga máxima foi atingida).
+    const bi = ws.indexOf(Math.max(...ws));
+    const anchor = xs[bi] < pL + 50 ? "start" : xs[bi] > W - pR - 50 ? "end" : "middle";
+    g += `<text class="lbl" x="${xs[bi]}" y="${y(ws[bi]) - 11}" text-anchor="${anchor}">Recorde ${fmtKg(ws[bi])}</text>`;
+    g += `<rect class="hit" x="${pL - 10}" y="0" width="${iw + 20}" height="${H}"/>`;
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(label)}">${g}</svg><div class="chart-tip"></div>`;
+    const svg = qs("svg", el);
+    const xhair = qs(".xhair", el);
+    const at = (ev) => {
+      const r = svg.getBoundingClientRect();
+      const s = r.width / W;
+      const mx = (ev.clientX - r.left) / s;
+      let k = 0;
+      xs.forEach((x, i) => { if (Math.abs(x - mx) < Math.abs(xs[k] - mx)) k = i; });
+      xhair.setAttribute("x1", xs[k]);
+      xhair.setAttribute("x2", xs[k]);
+      xhair.style.display = "";
+      const p = pts[k];
+      chartTip(el, `<b>${fmtKg(p.weight)}</b>${p.pr ? " 🏆" : ""}<br>${fmtBR(p.date)}`, xs[k] * s, y(p.weight) * s);
+    };
+    const hit = qs(".hit", el);
+    hit.addEventListener("pointermove", at);
+    hit.addEventListener("pointerdown", at);
+    hit.addEventListener("pointerleave", (ev) => {
+      if (ev.pointerType === "mouse") { hideChartTip(el); xhair.style.display = "none"; }
+    });
+  }
 
   // ---- Professor: Criar treino ------------------------------------------
   function normStr(s) {
@@ -2339,7 +2692,17 @@
     },
     evolucao: {
       title: "Evolução",
-      items: [["🚧", "Esta área estará disponível em breve."]]
+      items: [
+        ["📊", "Em <b>Resumo</b>: treinos e tempo no mês, semanas seguidas treinando 🔥 e recordes."],
+        ["👆", "Toque numa barra do gráfico para ver quantos treinos você fez naquela semana."],
+        ["⚖️", "Em <b>Cargas</b>: a carga atual de cada exercício e quanto ela subiu. Toque num exercício para ver o gráfico."],
+        ["🏆", "Recorde = carga maior que a sua melhor anterior naquele exercício."],
+        ["✍️", "Os dados vêm dos treinos <b>finalizados</b>. Preencha o campo <b>Peso</b> durante o treino."]
+      ]
+    },
+    evolucaoProf: {
+      title: "Evolução",
+      items: [["🚧", "Em breve: acompanhe a frequência, as cargas e os recordes dos seus alunos."]]
     },
     agenda: {
       title: "Agenda",
