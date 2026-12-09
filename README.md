@@ -74,7 +74,7 @@ PERSONALITY/
 
 ## 🛣 Próximos módulos (roadmap)
 
-Evolução: corpo (medidas) e acompanhamento pelo professor · avaliação física · hábitos · check-in diário · notificações · relatórios em PDF · gamificação.
+Evolução: acompanhamento pelo professor · fotos de antes e depois · hábitos · check-in diário · notificações · relatórios em PDF · gamificação.
 
 A arquitetura (IndexedDB com stores já reservadas, código modular) foi pensada para crescer
 sem reescrever a base.

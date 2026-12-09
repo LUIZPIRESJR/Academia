@@ -382,6 +382,16 @@ textarea.input, textarea.form-input { min-height: 70px; resize: vertical; }
 .evo-tr span:not(:first-child) { text-align: right; min-width: 70px; }
 .evo-th { border-top: none; color: var(--text3); font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
 
+.body-row { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--stroke); cursor: pointer; }
+.body-row:first-child { border-top: none; }
+.body-row .chev { font-size: 1.4rem; color: var(--text2); line-height: 1; flex: none; }
+.body-row:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 8px; }
+.m-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+.m-field { margin-bottom: 10px; }
+.m-field label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-group { border-top: 1px solid var(--stroke); padding-top: 10px; margin-top: 4px; }
+.m-group summary { cursor: pointer; font-weight: 700; color: var(--primary); font-size: .85rem; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 10px; }
+
 /* ---- Calendário (Agenda) ---------------------------------------------- */
 .cal.card { width: 100%; box-sizing: border-box; }
 .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }

@@ -5,7 +5,7 @@
   "use strict";
 
   // Versão do app — manter igual em version.json e sw.js (CACHE_VERSION).
-  const APP_VERSION = "1.31.0";
+  const APP_VERSION = "1.32.0";
 
   // ---- Estado ------------------------------------------------------------
   const state = {
@@ -947,27 +947,32 @@
       );
       return;
     }
-    const sessions = await DB.getAllByIndex("history", "owner", state.user.email);
-    const a = analyzeHistory(sessions);
-    if (!a.list.length) {
-      renderScreen(
-        `<h1>Evolução</h1>${emptyState("📈", "Sem treinos ainda", "Finalize seu primeiro treino para ver aqui sua frequência, suas cargas e seus recordes.")}`,
-        { active: "evolucao" }
-      );
-      return;
-    }
-    const tab = state.evoTab === "cargas" ? "cargas" : "resumo";
+    const tab = ["cargas", "corpo"].includes(state.evoTab) ? state.evoTab : "resumo";
     const chip = (key, label) =>
       `<button class="chip ${tab === key ? "active" : ""}" data-tab="${key}" role="tab" aria-selected="${tab === key}">${label}</button>`;
+    const tabs = `<div class="day-chips" role="tablist">${chip("resumo", "Resumo")}${chip("cargas", "Cargas")}${chip("corpo", "Corpo")}</div>`;
+    const bindTabs = () =>
+      qsa("[data-tab]").forEach((b) =>
+        b.addEventListener("click", () => { state.evoTab = b.dataset.tab; VIEWS.evolucao(); })
+      );
+
+    if (tab === "corpo") {
+      const ms = await loadMeasures();
+      renderScreen(`<h1>Evolução</h1>${tabs}${evoCorpoHTML(ms)}`, { active: "evolucao" });
+      bindTabs();
+      bindCorpo(ms);
+      return;
+    }
+
+    const sessions = await DB.getAllByIndex("history", "owner", state.user.email);
+    const a = analyzeHistory(sessions);
+    const noData = emptyState("📈", "Sem treinos ainda", "Finalize seu primeiro treino para ver aqui sua frequência, suas cargas e seus recordes.");
     renderScreen(
-      `<h1>Evolução</h1>
-      <div class="day-chips" role="tablist">${chip("resumo", "Resumo")}${chip("cargas", "Cargas")}</div>
-      ${tab === "cargas" ? evoCargasHTML(a) : evoResumoHTML(a)}`,
+      `<h1>Evolução</h1>${tabs}${!a.list.length ? noData : tab === "cargas" ? evoCargasHTML(a) : evoResumoHTML(a)}`,
       { active: "evolucao" }
     );
-    qsa("[data-tab]").forEach((b) =>
-      b.addEventListener("click", () => { state.evoTab = b.dataset.tab; VIEWS.evolucao(); })
-    );
+    bindTabs();
+    if (!a.list.length) return;
     if (tab === "resumo") {
       drawBarChart(qs("#evo-weeks"), evoWeekData(a), "Treinos por semana nas últimas 12 semanas");
     } else {
@@ -1180,6 +1185,250 @@
     drawLineChart(qs("#ee-chart"), e.points, `Carga de ${e.name} ao longo do tempo`);
   }
 
+  // ---- Evolução: Corpo (avaliações datadas) --------------------------------
+  // Cada avaliação é um registro na store "measures" (já sincronizada com a nuvem):
+  // { id, owner, date, values: { peso: 82.5, circ_cintura: 90, ... }, source: "ficha"|"manual" }.
+  // Os campos são os mesmos da ficha (Excel.STUDENT_SCHEMA).
+  let bodyFieldsCache = null;
+  function bodyFields() {
+    if (bodyFieldsCache) return bodyFieldsCache;
+    const out = [{ key: "peso", label: "Peso", unit: "kg", group: "Peso" }];
+    Excel.STUDENT_SCHEMA.forEach((sec) => {
+      if (sec.subsections)
+        sec.subsections.forEach((sub) =>
+          sub.fields.forEach((f) => out.push({ key: f.key, label: f.label.replace(" (dobra)", ""), unit: sub.unit || "", group: sub.subtitle }))
+        );
+      else if (sec.title === "Composição corporal")
+        sec.fields.forEach((f) => out.push({ key: f.key, label: f.label, unit: f.unit || "", group: sec.title }));
+    });
+    return (bodyFieldsCache = out);
+  }
+  const BODY_GROUPS = ["Circunferências", "Dobras cutâneas", "Composição corporal"];
+  function parseMeasure(v) {
+    const m = String(v == null ? "" : v).replace(",", ".").match(/\d+(?:\.\d+)?/);
+    const n = m ? parseFloat(m[0]) : NaN;
+    return isFinite(n) && n > 0 ? n : null;
+  }
+  function fmtMeasure(v, unit) { return unit ? `${fmtNum(v)} ${unit}` : fmtNum(v); }
+  function fmtDelta(d, unit) {
+    if (Math.abs(d) < 0.05) return "= sem mudança";
+    return d > 0 ? `▲ +${fmtMeasure(d, unit)}` : `▼ −${fmtMeasure(-d, unit)}`;
+  }
+
+  // Guarda a avaliação física da ficha importada como uma avaliação datada.
+  // O id vem da data de importação: importar de novo cria outra avaliação, e a mesma não duplica.
+  async function saveFichaMeasure(fichaRec) {
+    if (!fichaRec || !fichaRec.data || !fichaRec.importedAt) return false;
+    const values = {};
+    bodyFields().forEach((f) => { const n = parseMeasure(fichaRec.data[f.key]); if (n != null) values[f.key] = n; });
+    if (!Object.keys(values).length) return false;
+    const id = `${state.user.email}|ficha|${fichaRec.importedAt}`;
+    if (await DB.get("measures", id)) return false;
+    await DB.put("measures", {
+      id, owner: state.user.email, date: localDateISO(new Date(fichaRec.importedAt)),
+      values, source: "ficha", createdAt: new Date().toISOString()
+    });
+    return true;
+  }
+
+  async function loadMeasures() {
+    const email = state.user.email;
+    // Uma vez por conta: aproveita a ficha que já existia antes desta versão.
+    const flagKey = "measuresSeeded:" + email;
+    if (!(await DB.get("settings", flagKey))) {
+      try { await saveFichaMeasure(await DB.get("settings", "ficha:" + email)); } catch (e) { console.warn(e); }
+      await DB.put("settings", { key: flagKey, owner: email, at: new Date().toISOString() });
+    }
+    const ms = await DB.getAllByIndex("measures", "owner", email);
+    return ms
+      .filter((m) => m && /^\d{4}-\d{2}-\d{2}$/.test(m.date || "") && m.values)
+      .sort((p, q) => (p.date === q.date ? String(p.createdAt || "").localeCompare(String(q.createdAt || "")) : p.date < q.date ? -1 : 1));
+  }
+
+  // Série de um campo: um ponto por avaliação que tem o campo.
+  function bodySeries(ms, key) {
+    return ms.filter((m) => m.values[key] != null).map((m) => ({ date: m.date, weight: m.values[key], pr: false }));
+  }
+
+  function evoCorpoHTML(ms) {
+    const addBtn = `<button class="btn sm" id="m-add" style="white-space:nowrap;flex:none">+ Registrar medidas</button>`;
+    if (!ms.length)
+      return `${emptyState("📏", "Nenhuma avaliação ainda", "Registre seu peso e suas medidas para acompanhar a evolução do corpo. A avaliação da ficha importada do Excel também aparece aqui.")}
+        <div class="center">${addBtn}</div>`;
+
+    const fields = bodyFields();
+    let pesoCard = "";
+    const ps = bodySeries(ms, "peso");
+    if (ps.length) {
+      const first = ps[0], last = ps[ps.length - 1];
+      const sub = ps.length > 1 ? `${fmtDelta(last.weight - first.weight, "kg")} desde ${fmtBR(first.date)}` : `Medido em ${fmtBR(last.date)}`;
+      pesoCard = `
+        <div class="card">
+          <div class="row between"><h3>Peso</h3><span class="ee-load">${fmtMeasure(last.weight, "kg")}</span></div>
+          <p class="muted small" style="margin:2px 0 10px">${sub}</p>
+          <div class="chart" id="corpo-peso"></div>
+        </div>`;
+    }
+
+    const groups = BODY_GROUPS.map((g) => {
+      const rows = fields
+        .filter((f) => f.group === g)
+        .map((f) => ({ f, pts: bodySeries(ms, f.key) }))
+        .filter((r) => r.pts.length)
+        .map(({ f, pts }) => {
+          const first = pts[0], last = pts[pts.length - 1];
+          const sub = pts.length > 1 ? `${fmtDelta(last.weight - first.weight, f.unit)} desde ${fmtShort(first.date)}` : `1 registro · ${fmtShort(last.date)}`;
+          return `
+          <div class="body-row" data-field="${f.key}" role="button" tabindex="0">
+            ${evoSpark(pts)}
+            <div class="ee-main"><div class="ee-name">${esc(f.label)}</div><div class="ee-sub">${sub}</div></div>
+            <div class="ee-load">${fmtMeasure(last.weight, f.unit)}</div>
+          </div>`;
+        })
+        .join("");
+      return rows ? `<div class="card"><h3>${esc(g)}</h3><div style="margin-top:6px">${rows}</div></div>` : "";
+    }).join("");
+
+    const list = ms
+      .slice()
+      .reverse()
+      .map((m, i) => {
+        const n = Object.keys(m.values).length;
+        return `
+        <div class="body-row" data-measure="${ms.length - 1 - i}" role="button" tabindex="0">
+          <div class="ee-main"><div class="ee-name">${fmtBR(m.date)}</div><div class="ee-sub">${n} medida${n === 1 ? "" : "s"}${m.values.peso != null ? ` · ${fmtMeasure(m.values.peso, "kg")}` : ""}</div></div>
+          <span class="pill">${m.source === "ficha" ? "Ficha" : "Manual"}</span>
+          <span class="chev" aria-hidden="true">›</span>
+        </div>`;
+      })
+      .join("");
+
+    return `
+      <div class="row between" style="margin:0 0 12px;align-items:center">
+        <p class="muted small" style="margin:0">${ms.length} avaliação(ões) · primeira em ${fmtBR(ms[0].date)}</p>
+        ${addBtn}
+      </div>
+      ${pesoCard}
+      ${groups}
+      <div class="card"><h3>Avaliações</h3><p class="muted small" style="margin:2px 0 6px">Toque para corrigir ou excluir.</p>${list}</div>`;
+  }
+
+  function bindCorpo(ms) {
+    const add = qs("#m-add");
+    if (add) add.addEventListener("click", () => openMeasureForm(null, ms));
+    const ps = bodySeries(ms, "peso");
+    if (ps.length) drawLineChart(qs("#corpo-peso"), ps, "Peso ao longo do tempo", { fmt: (v) => fmtMeasure(v, "kg"), best: false });
+    const act = (el, fn) => {
+      el.addEventListener("click", fn);
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } });
+    };
+    qsa("[data-field]").forEach((r) => act(r, () => openBodyField(bodyFields().find((f) => f.key === r.dataset.field), ms)));
+    qsa("[data-measure]").forEach((r) => act(r, () => openMeasureForm(ms[+r.dataset.measure], ms)));
+  }
+
+  function openBodyField(f, ms) {
+    if (!f) return;
+    const pts = bodySeries(ms, f.key);
+    if (!pts.length) return;
+    const first = pts[0], last = pts[pts.length - 1];
+    const rows = pts
+      .slice()
+      .reverse()
+      .map((p, i, arr) => {
+        const prev = arr[i + 1];
+        return `<div class="evo-tr"><span>${fmtBR(p.date)}</span><span class="mono">${fmtMeasure(p.weight, f.unit)}</span><span class="mono muted">${prev ? fmtDelta(p.weight - prev.weight, f.unit).replace("= sem mudança", "=") : "—"}</span></div>`;
+      })
+      .join("");
+    modal(`
+      <div class="row between" style="margin-bottom:6px"><h2 style="margin:0">${esc(f.label)}</h2><button class="modal-x" id="bf-x" aria-label="Fechar">×</button></div>
+      <p class="muted small">Atual <b>${fmtMeasure(last.weight, f.unit)}</b>${pts.length > 1 ? ` · ${fmtDelta(last.weight - first.weight, f.unit)} desde ${fmtBR(first.date)}` : ""}</p>
+      <div class="chart" id="bf-chart" style="margin:14px 0 4px"></div>
+      <h3 style="margin:16px 0 4px">Histórico</h3>
+      <div class="evo-table"><div class="evo-tr evo-th"><span>Data</span><span>Valor</span><span>Variação</span></div>${rows}</div>
+      <button class="btn" id="bf-ok" style="margin-top:14px">Fechar</button>`);
+    qs("#bf-x").addEventListener("click", closeModal);
+    qs("#bf-ok").addEventListener("click", closeModal);
+    drawLineChart(qs("#bf-chart"), pts, `${f.label} ao longo do tempo`, { fmt: (v) => fmtMeasure(v, f.unit), best: false });
+  }
+
+  // Formulário de avaliação: nova (rec = null) ou corrigir/excluir uma existente.
+  function openMeasureForm(rec) {
+    const today = localDateISO();
+    const vals = (rec && rec.values) || {};
+    const input = (f) => `
+      <div class="form-group m-field"><label for="mf-${f.key}">${esc(f.label)}${f.unit ? ` (${f.unit})` : ""}</label>
+        <input class="form-input" id="mf-${f.key}" data-key="${f.key}" type="text" inputmode="decimal" autocomplete="off"
+          value="${vals[f.key] != null ? String(vals[f.key]).replace(".", ",") : ""}" placeholder="—" /></div>`;
+    const fields = bodyFields();
+    const group = (g, open) => {
+      const fs = fields.filter((f) => f.group === g);
+      const has = fs.some((f) => vals[f.key] != null);
+      return `<details class="m-group" ${open || has ? "open" : ""}><summary>${esc(g)}</summary><div class="m-grid">${fs.map(input).join("")}</div></details>`;
+    };
+    modal(`
+      <div class="row between" style="margin-bottom:6px"><h2 style="margin:0">${rec ? "Corrigir avaliação" : "Registrar medidas"}</h2><button class="modal-x" id="mf-x" aria-label="Fechar">×</button></div>
+      <p class="muted small">Preencha só o que você mediu. Use vírgula ou ponto nos decimais.</p>
+      <div class="m-grid" style="margin-top:12px">
+        <div class="form-group m-field"><label for="mf-date">Data</label>
+          <input class="form-input" id="mf-date" type="date" value="${esc((rec && rec.date) || today)}" max="${today}" /></div>
+        ${input(fields[0])}
+      </div>
+      ${group("Circunferências", true)}
+      ${group("Dobras cutâneas", false)}
+      ${group("Composição corporal", false)}
+      <div class="error-text" id="mf-error"></div>
+      <div class="stack" style="margin-top:12px">
+        <button class="btn" id="mf-save">Salvar</button>
+        ${rec ? `<button class="btn outline" id="mf-del" style="color:var(--danger)">Excluir avaliação</button>` : ""}
+      </div>`, { persistent: true });
+    qs("#mf-x").addEventListener("click", closeModal);
+    qs("#mf-save").addEventListener("click", async () => {
+      const err = qs("#mf-error");
+      const date = qs("#mf-date").value;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { err.textContent = "Escolha a data."; return; }
+      if (date > today) { err.textContent = "A data não pode ser no futuro."; return; }
+      const values = {};
+      let bad = null;
+      qsa("[data-key]").forEach((inp) => {
+        const raw = inp.value.trim();
+        if (!raw) return;
+        const n = parseFloat(raw.replace(",", "."));
+        if (!isFinite(n) || n <= 0 || !/^\d+([.,]\d+)?$/.test(raw)) { bad = bad || inp; return; }
+        values[inp.dataset.key] = n;
+      });
+      if (bad) { err.textContent = "Confira o valor destacado: use só números (ex.: 82,5)."; bad.focus(); return; }
+      if (!Object.keys(values).length) { err.textContent = "Preencha pelo menos uma medida."; return; }
+      const now = new Date().toISOString();
+      const out = rec
+        ? { ...rec, date, values, updatedAt: now }
+        : { id: `${state.user.email}|m|${Date.now()}`, owner: state.user.email, date, values, source: "manual", createdAt: now };
+      try {
+        await DB.put("measures", out);
+        closeModal();
+        toast(rec ? "Avaliação atualizada" : "Medidas registradas", "success");
+        VIEWS.evolucao();
+      } catch (e) {
+        err.textContent = "Não foi possível salvar: " + e.message;
+      }
+    });
+    const del = qs("#mf-del");
+    if (del)
+      del.addEventListener("click", () =>
+        confirmModal(
+          "Excluir avaliação?",
+          `A avaliação de ${fmtBR(rec.date)} será apagada deste aparelho e da nuvem. Não dá para desfazer.`,
+          async () => {
+            await DB.delete("measures", rec.id);
+            closeModal();
+            toast("Avaliação excluída", "success");
+            VIEWS.evolucao();
+          },
+          "Excluir",
+          true
+        )
+      );
+  }
+
   // ---- Gráficos em SVG (sem biblioteca, funcionam offline) ----------------
   function chartTip(el, html, x, y) {
     const tip = qs(".chart-tip", el);
@@ -1243,7 +1492,9 @@
     });
   }
 
-  function drawLineChart(el, pts, label) {
+  // opts.fmt: formata o valor (padrão kg); opts.best: rótulo "Recorde" no maior valor (padrão sim).
+  function drawLineChart(el, pts, label, opts = {}) {
+    const fmt = opts.fmt || fmtKg;
     if (!el || !pts.length) return;
     const W = Math.max(260, Math.floor(el.clientWidth || 300)), H = 200;
     const pL = 40, pR = 14, pT = 26, pB = 26;
@@ -1268,9 +1519,11 @@
     g += `<line class="xhair" x1="0" x2="0" y1="${pT}" y2="${pT + ih}" style="display:none"/>`;
     g += pts.map((p, i) => `<circle class="pt${p.pr ? " pr" : ""}" cx="${xs[i].toFixed(1)}" cy="${y(p.weight).toFixed(1)}" r="${p.pr ? 5 : 4}"/>`).join("");
     // Rótulo direto só no recorde (primeira vez que a carga máxima foi atingida).
-    const bi = ws.indexOf(Math.max(...ws));
-    const anchor = xs[bi] < pL + 50 ? "start" : xs[bi] > W - pR - 50 ? "end" : "middle";
-    g += `<text class="lbl" x="${xs[bi]}" y="${y(ws[bi]) - 11}" text-anchor="${anchor}">Recorde ${fmtKg(ws[bi])}</text>`;
+    if (opts.best !== false) {
+      const bi = ws.indexOf(Math.max(...ws));
+      const anchor = xs[bi] < pL + 50 ? "start" : xs[bi] > W - pR - 50 ? "end" : "middle";
+      g += `<text class="lbl" x="${xs[bi]}" y="${y(ws[bi]) - 11}" text-anchor="${anchor}">Recorde ${fmt(ws[bi])}</text>`;
+    }
     g += `<rect class="hit" x="${pL - 10}" y="0" width="${iw + 20}" height="${H}"/>`;
     el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(label)}">${g}</svg><div class="chart-tip"></div>`;
     const svg = qs("svg", el);
@@ -1285,7 +1538,7 @@
       xhair.setAttribute("x2", xs[k]);
       xhair.style.display = "";
       const p = pts[k];
-      chartTip(el, `<b>${fmtKg(p.weight)}</b>${p.pr ? " 🏆" : ""}<br>${fmtBR(p.date)}`, xs[k] * s, y(p.weight) * s);
+      chartTip(el, `<b>${fmt(p.weight)}</b>${p.pr ? " 🏆" : ""}<br>${fmtBR(p.date)}`, xs[k] * s, y(p.weight) * s);
     };
     const hit = qs(".hit", el);
     hit.addEventListener("pointermove", at);
@@ -2483,14 +2736,17 @@
             parts.push(`treino: ${plan.totalExercises} exercícios`);
           }
           if (ficha) {
-            await DB.put("settings", {
+            const fichaNew = {
               key: "ficha:" + state.user.email,
               owner: state.user.email,
               data: ficha.data,
               count: ficha.count,
               importedAt: new Date().toISOString()
-            });
+            };
+            await DB.put("settings", fichaNew);
             parts.push(`ficha: ${ficha.count} campos`);
+            // As medidas da ficha viram uma avaliação datada em Evolução → Corpo.
+            try { if (await saveFichaMeasure(fichaNew)) parts.push("medidas em Evolução"); } catch (e) { console.warn(e); }
           }
           toast("Importado — " + parts.join(" · "), "success");
           VIEWS.professor();
@@ -2697,6 +2953,8 @@
         ["👆", "Toque numa barra do gráfico para ver quantos treinos você fez naquela semana."],
         ["⚖️", "Em <b>Cargas</b>: a carga atual de cada exercício e quanto ela subiu. Toque num exercício para ver o gráfico."],
         ["🏆", "Recorde = carga maior que a sua melhor anterior naquele exercício."],
+        ["📏", "Em <b>Corpo</b>: toque em <b>+ Registrar medidas</b> para anotar peso, circunferências, dobras e composição corporal. Toque numa medida para ver o gráfico."],
+        ["📋", "Ao importar a ficha do Excel, a avaliação física dela entra em Corpo com a data da importação. Toque numa avaliação para corrigir a data ou excluir."],
         ["✍️", "Os dados vêm dos treinos <b>finalizados</b>. Preencha o campo <b>Peso</b> durante o treino."]
       ]
     },

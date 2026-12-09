@@ -5,6 +5,19 @@ O formato segue, de forma simplificada, o [Versionamento Semântico](https://sem
 > Ao publicar uma nova versão, mantenha o mesmo número em **3 lugares**:
 > `version.json`, `sw.js` (`CACHE_VERSION`) e `js/app.js` (`APP_VERSION`).
 
+## [1.32.0] — 2026-12-09
+
+### Evolução: nova aba Corpo
+- **Avaliações datadas:** cada registro de peso e medidas fica guardado com a data, em vez de
+  só a última ficha. Sincroniza com a nuvem e é apagado junto com a conta.
+- **+ Registrar medidas:** peso, circunferências, dobras cutâneas e composição corporal.
+  Preencha só o que mediu.
+- **Gráfico do peso** e, para cada medida, a variação desde a primeira avaliação
+  (ex.: "Cintura ▼ −6 cm"). Toque numa medida para ver o gráfico e o histórico.
+- **Ficha do Excel:** ao importar, a avaliação física da ficha entra em Corpo com a data da
+  importação. A ficha que já existia é aproveitada uma vez, como primeira avaliação.
+- Toque numa avaliação para **corrigir** (data e valores) ou **excluir**.
+
 ## [1.31.0] — 2026-12-09
 
 ### Nova tela: Evolução (aluno)
